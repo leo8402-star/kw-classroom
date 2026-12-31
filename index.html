@@ -185,7 +185,8 @@
 
     <div class="hidden sm:flex pointer-events-auto items-center gap-3 bg-[var(--card)]/85 backdrop-blur-md border border-[var(--border)] rounded-xl px-3 py-2 text-xs text-[var(--muted-foreground)] shadow-lg">
       <span><b class="text-[var(--foreground)]">WASD/방향키</b> 이동·밀기</span>
-      <span><b class="text-[var(--foreground)]">Space</b> 힘껏 밀기</span>
+      <span><b class="text-[var(--foreground)]">Space</b> 점프</span>
+      <span><b class="text-[var(--foreground)]">Shift</b> 달리기·힘껏 밀기</span>
       <span><b class="text-[var(--foreground)]">드래그</b> 시점·기물 끌기</span>
       <span><b class="text-[var(--foreground)]">R</b> 회전</span>
       <span><b class="text-[var(--foreground)]">Del</b> 삭제</span>
@@ -3133,6 +3134,43 @@
   }
 
   const player = { x: 0.25, y: 1.48, z: 3.55, yaw: 0.02, pitch: -0.08, radius: 0.30 };
+  // Jump physics (Space): eye height offset above standing height, vertical velocity, landing dip
+  const EYE_BASE = 1.48, JUMP_V = 3.6, GRAVITY = 11.5;
+  const jump = { h: 0, vy: 0, grounded: true, land: 0, queued: false };
+  function requestJump() { jump.queued = true; }
+  function stepJump(dt) {
+    if (jump.queued && jump.grounded && mode === 'walk') {
+      jump.vy = JUMP_V; jump.grounded = false;
+    }
+    jump.queued = false;
+    if (!jump.grounded) {
+      jump.vy -= GRAVITY * dt;
+      jump.h += jump.vy * dt;
+      if (jump.h <= 0) {
+        jump.land = Math.min(1, Math.abs(jump.vy) / JUMP_V); // landing impact strength
+        jump.h = 0; jump.vy = 0; jump.grounded = true;
+        if (soundEnabled && audioCtx) playLandThud(jump.land);
+      }
+    }
+    jump.land = Math.max(0, jump.land - dt * 4.0);
+    // Subtle knee-bend dip on landing for realism
+    player.y = EYE_BASE + jump.h - 0.07 * jump.land * jump.land;
+  }
+  function playLandThud(strength) {
+    try {
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      const t = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(95, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.05 + 0.20 * strength, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.20);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.22);
+    } catch (_) {}
+  }
   let draggedObj = null, dragTarget = { x: 0, z: 0 };
 
   function stepPhysics(dt, shovePressed) {
@@ -3630,7 +3668,12 @@
     if (isTypingInField()) return;
     ensureAudio();
     keys[e.code] = true;
-    if (e.code === 'KeyV') setMode(mode === 'walk' ? 'orbit' : 'walk');
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      if (!e.repeat) requestJump();
+    }
+    else if (e.code === 'KeyV') setMode(mode === 'walk' ? 'orbit' : 'walk');
     else if (e.code === 'KeyB') setBlindsTarget(blindsTarget < 0.5 ? 1.0 : 0.0);
     else if (e.code === 'Delete' || e.code === 'Backspace') {
       if (selectedObj || selectedWallItem) { e.preventDefault(); deleteSelected(); }
@@ -3647,6 +3690,8 @@
     btn.addEventListener('pointerup', () => { keys[k] = false; });
     btn.addEventListener('pointerleave', () => { keys[k] = false; });
   });
+  const btnJump = document.getElementById('btnJump');
+  if (btnJump) btnJump.addEventListener('pointerdown', (e) => { e.stopPropagation(); ensureAudio(); requestJump(); });
 
   // Top HUD & Feature Controls
   const btnWalk = document.getElementById('btnModeWalk'), btnOrbit = document.getElementById('btnModeOrbit'), crosshair = document.getElementById('crosshair');
