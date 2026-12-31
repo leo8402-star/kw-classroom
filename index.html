@@ -399,7 +399,7 @@
     proj = proj * 0.5 + 0.5;
     if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.995) return 1.0;
     float ndl = max(dot(N, L), 0.0);
-    float bias = max(0.0022 * (1.0 - ndl), 0.00075);
+    float bias = max(0.0040 * (1.0 - ndl), 0.0014);
 
     vec2 poisson[8];
     poisson[0] = vec2(-0.613,  0.617); poisson[1] = vec2( 0.751,  0.343);
@@ -412,7 +412,7 @@
     mat2 rot = mat2(cr, -sr, sr, cr);
 
     float sum = 0.0;
-    float radius = 2.0 / 2048.0;
+    float radius = 1.8 / 2048.0;
     for (int i = 0; i < 8; i++) {
       vec2 off = (rot * poisson[i]) * radius;
       float d = texture(uShadowMap, proj.xy + off).r;
@@ -766,12 +766,12 @@
     try {
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const r = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
-      return /SwiftShader|llvmpipe|Software|Google/i.test(r);
+      return /SwiftShader|llvmpipe|Software Rasterizer|Subzero/i.test(r);
     } catch (_) { return false; }
   })();
 
-  // Shadow Map FBO (2048x2048 HD on real GPUs, 1024 on software rasterizer; cached until changes!)
-  const SHADOW_SIZE = isSoftGPU ? 1024 : 2048;
+  // Shadow Map FBO (2048x2048 HD, cached until furniture/blinds/sun change!)
+  const SHADOW_SIZE = 2048;
   let shadowDirty = true;
   const shadowTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -3661,14 +3661,20 @@
 
   function isTypingInField() {
     const el = document.activeElement;
-    return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') {
+      const t = (el.type || 'text').toLowerCase();
+      return t === 'text' || t === 'search' || t === 'password' || t === 'email' || t === 'number';
+    }
+    return false;
   }
 
   window.addEventListener('keydown', (e) => {
     if (isTypingInField()) return;
     ensureAudio();
     keys[e.code] = true;
-    if (e.code === 'Space') {
+    if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
       if (!e.repeat) requestJump();
@@ -4001,6 +4007,7 @@
           drawShadowMesh(broomMesh, modelMat);
         }
       }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
     // PASS 2: Scene Color + Depth FBO
