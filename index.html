@@ -433,23 +433,23 @@
     // Corridor glass sky glow (+X)
     float corrGlow = smoothstep(0.45, 0.92, R.x) * smoothstep(-0.15, 0.55, R.y + 0.12);
     env += (uWinCol * 0.45 + vec3(0.08)) * corrGlow * 0.22;
-    // 4 Localized Rectangular Ceiling LED Panel Reflections (crisp pools on floor without fogging it!)
+    // 4 Elongated Front-to-Back Ceiling LED Strip Reflections (covering all 8 LED panels at half ALU cost!)
     if (lightsOn > 0.5 && R.y > 0.12) {
       float led = 0.0;
-      led += rectAreaSpec(P, R, vec3(-1.95, 2.83, -1.65), vec2(0.66, 0.18), rough * 0.85);
-      led += rectAreaSpec(P, R, vec3( 1.95, 2.83, -1.65), vec2(0.66, 0.18), rough * 0.85);
-      led += rectAreaSpec(P, R, vec3(-1.95, 2.83,  1.65), vec2(0.66, 0.18), rough * 0.85);
-      led += rectAreaSpec(P, R, vec3( 1.95, 2.83,  1.65), vec2(0.66, 0.18), rough * 0.85);
-      env += vec3(1.15, 1.20, 1.26) * led;
+      led += rectAreaSpec(P, R, vec3(-1.95, 2.83, -2.34), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3( 1.95, 2.83, -2.34), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3(-1.95, 2.83,  2.35), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3( 1.95, 2.83,  2.35), vec2(0.18, 1.48), rough * 0.85);
+      env += vec3(1.12, 1.18, 1.24) * led * 0.88;
     }
     return env;
   }
 
   void main() {
-    // Automatic Dollhouse Cutaway when Orbiting Outside Room
+    // Automatic Dollhouse Cutaway when Orbiting Outside Room (8.8m x 9.1m)
     if (uCamPos.y > 2.78 && vWorldPos.y > 2.70) discard;
-    if (uCamPos.z > 3.92 && vWorldPos.z > 3.74) discard;
-    if (uCamPos.z < -3.92 && vWorldPos.z < -3.74) discard;
+    if (uCamPos.z > 4.57 && vWorldPos.z > 4.39) discard;
+    if (uCamPos.z < -4.57 && vWorldPos.z < -4.39) discard;
     if (uCamPos.x < -4.42 && vWorldPos.x < -4.22) discard;
     if (uCamPos.x > 4.42 && vWorldPos.x > 4.22) discard;
 
@@ -460,7 +460,7 @@
     if (base.a < 0.03) discard;
 
     if (uIsShadowQuad > 0.5) {
-      outColor = vec4(0.03, 0.02, 0.01, base.a * 0.68);
+      outColor = vec4(0.025, 0.018, 0.010, base.a * 0.72);
       return;
     }
 
@@ -473,7 +473,7 @@
     }
     if (uEmissive > 1.5) {
       // Pure exterior blue sky & blazing sun (unaffected by indoor fluorescent light switch)
-      outColor = vec4(clamp(albedo * 0.72, 0.0, 1.0), base.a);
+      outColor = vec4(clamp(albedo * 0.74, 0.0, 1.0), base.a);
       return;
     }
     if (uEmissive > 0.5) {
@@ -495,7 +495,7 @@
       vec3 surfGrad = dPosX * dLumX + dPosY * dLumY;
       float gLen = length(surfGrad);
       if (gLen > 1e-6) {
-        N = normalize(N - (surfGrad / max(gLen, 0.08)) * uBumpStrength);
+        N = normalize(N - (surfGrad / max(gLen, 0.075)) * uBumpStrength);
       }
     }
 
@@ -504,60 +504,67 @@
     float metal = clamp(uMat.y, 0.0, 1.0);
     float envStr = uMat.w;
 
-    // Room Architectural Corner AO
+    // Room Architectural Corner AO (8.8m x 9.1m)
     float ao = 1.0;
     if (uMat.z > 0.5 && vWorldPos.x > -4.45 && vWorldPos.x < 4.45) {
       float dx = 4.4 - abs(vWorldPos.x);
-      float dz = 3.9 - abs(vWorldPos.z);
+      float dz = 4.55 - abs(vWorldPos.z);
       float dyFloor = max(0.0, vWorldPos.y);
       float dyCeil = max(0.0, 2.85 - vWorldPos.y);
-      float edgeX = smoothstep(0.0, 0.65, dx);
-      float edgeZ = smoothstep(0.0, 0.65, dz);
-      float edgeY = smoothstep(0.0, 0.40, min(dyFloor, dyCeil));
-      ao = mix(0.68, 1.0, edgeX * edgeZ) * mix(0.75, 1.0, max(edgeY, min(edgeX, edgeZ)));
+      float edgeX = smoothstep(0.0, 0.68, dx);
+      float edgeZ = smoothstep(0.0, 0.68, dz);
+      float edgeY = smoothstep(0.0, 0.42, min(dyFloor, dyCeil));
+      ao = mix(0.65, 1.0, edgeX * edgeZ) * mix(0.73, 1.0, max(edgeY, min(edgeX, edgeZ)));
     }
 
     // Soft Shadow Map
     vec3 Lsun = normalize(uSunDir);
     float shadow = calcShadow(vShadowPos, N, Lsun);
-    float sunVis = mix(0.30, 1.0, shadow);
+    float sunVis = mix(0.28, 1.0, shadow);
 
-    // 1. Hemisphere Indirect Radiosity Bounce (Warm floor bounce + Window daylight gradient)
+    // 1. Hemisphere Indirect Radiosity Bounce (Warm honey-oak floor bounce + Window daylight gradient)
     float upFactor = N.y * 0.5 + 0.5;
-    vec3 bounceFloor = vec3(0.45, 0.39, 0.33) * uAmbientTint;
-    vec3 bounceCeil  = vec3(0.56, 0.60, 0.64) * uAmbientTint;
+    vec3 bounceFloor = vec3(0.47, 0.40, 0.32) * uAmbientTint;
+    vec3 bounceCeil  = vec3(0.55, 0.60, 0.65) * uAmbientTint;
     vec3 hemi = mix(bounceFloor, bounceCeil, upFactor);
     if (N.y < -0.5) {
       hemi += vec3(0.52, 0.53, 0.55) * mix(0.45, 1.0, uLightsOn);
     }
     float winGrad = smoothstep(4.5, -4.4, vWorldPos.x);
     float winSide = smoothstep(-0.3, 0.85, -N.x);
-    hemi += uWinCol * ((0.12 + 0.14 * uBlindsOpen) + (0.22 + 0.24 * uBlindsOpen) * winGrad * (0.4 + 0.6 * winSide));
-    hemi *= mix(0.46 + 0.26 * uBlindsOpen, 0.88 + 0.10 * uBlindsOpen, uLightsOn);
+    hemi += uWinCol * ((0.12 + 0.14 * uBlindsOpen) + (0.22 + 0.25 * uBlindsOpen) * winGrad * (0.4 + 0.6 * winSide));
+    hemi *= mix(0.45 + 0.26 * uBlindsOpen, 0.87 + 0.10 * uBlindsOpen, uLightsOn);
 
     // 2. Direct Key Sunlight / Window Directional Light
     float diffSun = max(dot(N, Lsun), 0.0);
     vec3 Hsun = normalize(Lsun + V);
-    float specPow = mix(160.0, 14.0, rough * rough);
-    float specSun = pow(max(dot(N, Hsun), 0.0), specPow) * (0.10 + 0.40 * (1.0 - rough));
+    float specPow = mix(180.0, 14.0, rough * rough);
+    float specSun = pow(max(dot(N, Hsun), 0.0), specPow) * (0.11 + 0.42 * (1.0 - rough));
     vec3 directCol = uSunCol * sunVis;
 
-    // 2b. Analytical Streaming Window Sunlight Patch when Blinds are Raised!
+    // 2b. Analytical Streaming Window Sunlight Patch through 2x 4-Pane Window Bays!
     if (uBlindsOpen > 0.01 && vWorldPos.x > -4.38 && vWorldPos.x < 4.42 && Lsun.x < -0.15) {
       float tWin = (-4.40 - vWorldPos.x) / Lsun.x;
       if (tWin > 0.0) {
         vec3 wHit = vWorldPos + Lsun * tWin;
-        float bay1 = smoothstep(-3.17, -3.09, wHit.z) * (1.0 - smoothstep(-0.27, -0.19, wHit.z));
-        float bay2 = smoothstep( 0.31,  0.39, wHit.z) * (1.0 - smoothstep( 3.10,  3.18, wHit.z));
-        // Subtle window mullion bar shadows
-        float m1 = 1.0 - 0.55 * exp(-pow((wHit.z + 2.18) / 0.055, 2.0)) - 0.55 * exp(-pow((wHit.z + 1.18) / 0.055, 2.0));
-        float m2 = 1.0 - 0.55 * exp(-pow((wHit.z - 1.25) / 0.055, 2.0)) - 0.55 * exp(-pow((wHit.z - 2.22) / 0.055, 2.0));
+        float bay1 = smoothstep(-3.76, -3.68, wHit.z) * (1.0 - smoothstep(-0.27, -0.19, wHit.z));
+        float bay2 = smoothstep( 0.31,  0.39, wHit.z) * (1.0 - smoothstep( 3.68,  3.76, wHit.z));
+        // 3 Crisp vertical mullion bar shadows per bay + subtle transom bar shadow
+        float m1 = 1.0
+          - 0.55 * exp(-pow((wHit.z + 2.88) / 0.052, 2.0))
+          - 0.55 * exp(-pow((wHit.z + 1.98) / 0.052, 2.0))
+          - 0.55 * exp(-pow((wHit.z + 1.09) / 0.052, 2.0));
+        float m2 = 1.0
+          - 0.55 * exp(-pow((wHit.z - 1.17) / 0.052, 2.0))
+          - 0.55 * exp(-pow((wHit.z - 2.04) / 0.052, 2.0))
+          - 0.55 * exp(-pow((wHit.z - 2.90) / 0.052, 2.0));
+        float transom = 1.0 - 0.42 * exp(-pow((wHit.y - 2.18) / 0.042, 2.0));
         float zMask = clamp(bay1 * m1 + bay2 * m2, 0.0, 1.0);
         float openTop = mix(1.01, 2.57, uBlindsOpen);
-        float yMask = smoothstep(0.99, 1.06, wHit.y) * (1.0 - smoothstep(openTop - 0.07, openTop + 0.03, wHit.y));
-        float distFade = 1.0 - smoothstep(2.5, 9.5, tWin) * 0.40;
+        float yMask = smoothstep(0.99, 1.06, wHit.y) * (1.0 - smoothstep(openTop - 0.07, openTop + 0.03, wHit.y)) * transom;
+        float distFade = 1.0 - smoothstep(2.6, 10.0, tWin) * 0.38;
         float patchMask = zMask * yMask * distFade * uBlindsOpen;
-        vec3 sunBeamCol = uSunCol * vec3(1.55, 1.38, 1.08) * patchMask * shadow;
+        vec3 sunBeamCol = uSunCol * vec3(1.58, 1.40, 1.08) * patchMask * shadow;
         directCol += sunBeamCol;
       }
     }
@@ -565,21 +572,21 @@
     vec3 diffTotal = directCol * diffSun;
     vec3 specTotal = directCol * specSun;
 
-    // 3. 4 Overhead Ceiling LED Panels
+    // 3. 4 Wide Balanced Overhead Ceiling Light Pairs (even lighting across 9.1m classroom, fast on all GPUs)
     if (uLightsOn > 0.5) {
       vec3 lp[4];
-      lp[0] = vec3(-1.95, 2.75, -1.65);
-      lp[1] = vec3( 1.95, 2.75, -1.65);
-      lp[2] = vec3(-1.95, 2.75,  1.65);
-      lp[3] = vec3( 1.95, 2.75,  1.65);
+      lp[0] = vec3(-1.95, 2.75, -2.34);
+      lp[1] = vec3( 1.95, 2.75, -2.34);
+      lp[2] = vec3(-1.95, 2.75,  2.35);
+      lp[3] = vec3( 1.95, 2.75,  2.35);
       for (int i = 0; i < 4; i++) {
         vec3 Lv = lp[i] - vWorldPos;
         float dist = length(Lv);
         vec3 L = Lv / max(dist, 0.001);
-        float att = 1.0 / (1.0 + 0.16 * dist * dist);
+        float att = 1.0 / (1.0 + 0.12 * dist * dist);
         float ndl = max(dot(N, L), 0.0);
         float localVis = mix(0.60, 1.0, shadow);
-        vec3 lc = vec3(0.98, 0.99, 1.02) * 0.48 * att * localVis;
+        vec3 lc = vec3(0.98, 0.99, 1.02) * 0.50 * att * localVis;
         diffTotal += lc * ndl;
         vec3 H = normalize(L + V);
         specTotal += lc * pow(max(dot(N, H), 0.0), specPow) * (0.12 + 0.45 * (1.0 - rough));
@@ -591,10 +598,10 @@
     vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdotV, 5.0);
     vec3 R = reflect(-V, N);
     vec3 envCol = sampleClassroomEnv(vWorldPos, R, rough, uLightsOn);
-    vec3 envSpec = envCol * F * (1.0 - rough * 0.80) * envStr * ao;
+    vec3 envSpec = envCol * F * (1.0 - rough * 0.78) * envStr * ao;
 
     vec3 kD = (vec3(1.0) - F * 0.65) * (1.0 - metal);
-    vec3 hdr = (kD * albedo * (hemi * ao + diffTotal)) + (specTotal * mix(vec3(1.0), albedo, metal) * 0.50) + envSpec;
+    vec3 hdr = (kD * albedo * (hemi * ao + diffTotal)) + (specTotal * mix(vec3(1.0), albedo, metal) * 0.52) + envSpec;
 
     if (uHighlight > 1.5) {
       float rim = pow(1.0 - NdotV, 1.6);
@@ -607,7 +614,7 @@
     outColor = vec4(clamp(hdr * 0.5, 0.0, 1.0), base.a);
   }`;
 
-  // PASS 3: Fullscreen Post-Processing (10-Tap Depth SSAO + Crisp Emissive Bloom + ACES)
+  // PASS 3: Fullscreen Post-Processing (14-Tap Depth SSAO + Crisp Emissive Bloom + CAS + ACES)
   const postVS = `#version 300 es
   precision highp float;
   out vec2 vUV;
@@ -642,25 +649,25 @@
     vec3 hdr = texture(uSceneColor, vUV).rgb * 2.0;
 
     if (uEnableFX > 0.5) {
-      // 1. Real-Time 10-Tap Rotated Depth-Buffer SSAO (Contact Shadows Everywhere!)
+      // 1. Real-Time 14-Tap Golden-Angle Depth SSAO (Crisp Grounded Contact Shadows!)
       float rawD = texture(uSceneDepth, vUV).r;
       if (rawD < 0.999) {
         float cDepth = linearDepth(rawD);
         float rnd = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;
         float occ = 0.0;
-        float pxRad = clamp(22.0 / max(cDepth, 0.7), 3.0, 16.0);
-        for (int i = 0; i < 10; i++) {
+        float pxRad = clamp(24.0 / max(cDepth, 0.7), 3.0, 17.0);
+        for (int i = 0; i < 14; i++) {
           float fi = float(i) + 0.5;
           float ang = fi * 2.39996 + rnd;
-          float r = sqrt(fi / 10.0) * pxRad;
+          float r = sqrt(fi / 14.0) * pxRad;
           vec2 uvOff = vUV + vec2(cos(ang), sin(ang)) * r * uTexelSize;
           float sDepth = linearDepth(texture(uSceneDepth, uvOff).r);
           float diff = cDepth - sDepth;
-          if (diff > 0.015 && diff < 0.42) {
-            occ += 1.0 - smoothstep(0.18, 0.42, diff);
+          if (diff > 0.012 && diff < 0.44) {
+            occ += 1.0 - smoothstep(0.16, 0.44, diff);
           }
         }
-        float ssao = 1.0 - clamp((occ / 10.0) * 0.76, 0.0, 0.48);
+        float ssao = 1.0 - clamp((occ / 14.0) * 0.82, 0.0, 0.52);
         hdr *= ssao;
       }
 
@@ -673,7 +680,7 @@
         vec3 s2 = texture(uSceneColor, vUV + offs[i] * uTexelSize * 10.5).rgb * 2.0;
         bloom += max(s1 - vec3(1.44), vec3(0.0)) * 0.65 + max(s2 - vec3(1.48), vec3(0.0)) * 0.35;
       }
-      hdr += (bloom / 5.0) * 0.36;
+      hdr += (bloom / 5.0) * 0.34;
 
       // 3. Subtle Contrast-Adaptive Sharpening (CAS) for razor-crisp micro-details
       vec3 cN = texture(uSceneColor, vUV + vec2(0.0,  uTexelSize.y)).rgb * 2.0;
@@ -681,12 +688,12 @@
       vec3 cE = texture(uSceneColor, vUV + vec2( uTexelSize.x, 0.0)).rgb * 2.0;
       vec3 cW = texture(uSceneColor, vUV + vec2(-uTexelSize.x, 0.0)).rgb * 2.0;
       vec3 localAvg = (cN + cS + cE + cW) * 0.25;
-      vec3 sharpDelta = clamp(hdr - localAvg, vec3(-0.18), vec3(0.18));
-      hdr = max(vec3(0.0), hdr + sharpDelta * 0.34);
+      vec3 sharpDelta = clamp(hdr - localAvg, vec3(-0.20), vec3(0.20));
+      hdr = max(vec3(0.0), hdr + sharpDelta * 0.38);
 
       // 4. Subtle Photographic Camera Vignette
       vec2 vc = vUV - 0.5;
-      hdr *= 1.0 - dot(vc, vc) * 0.16;
+      hdr *= 1.0 - dot(vc, vc) * 0.14;
     }
 
     vec3 mapped = acesToneMap(hdr * 1.08);
@@ -1105,6 +1112,118 @@
       }
     }
     ctx.putImageData(img, 0, 0);
+  }, false);
+
+  // High-Detail Classroom Tablet Charging Cabinet Front Texture (matching photo 3hemdp!)
+  const texTabletCabinet = makeCanvasTex(512, 768, (ctx, w, h) => {
+    // Metallic charcoal outer door casing
+    const bg = ctx.createLinearGradient(0, 0, w, 0);
+    bg.addColorStop(0, '#4a5058'); bg.addColorStop(0.5, '#596069'); bg.addColorStop(1, '#434850');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#252930'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    // Inner recessed door panel
+    ctx.fillStyle = '#363b42';
+    ctx.fillRect(26, 28, w - 52, h - 56);
+    ctx.strokeStyle = '#7b838d'; ctx.lineWidth = 3;
+    ctx.strokeRect(26, 28, w - 52, h - 56);
+
+    // Smoked glass viewing window showing docked tablet shelves + green charging LEDs
+    const wx = 54, wy = 62, ww = w - 108, wh = 530;
+    ctx.fillStyle = '#181d24'; ctx.fillRect(wx, wy, ww, wh);
+    for (let shelf = 0; shelf < 3; shelf++) {
+      const sy = wy + 22 + shelf * 170;
+      ctx.fillStyle = '#2b313a'; ctx.fillRect(wx + 8, sy + 132, ww - 16, 14);
+      // 11 Vertical tablet slots per shelf
+      for (let t = 0; t < 11; t++) {
+        const tx = wx + 18 + t * 34;
+        ctx.fillStyle = '#0f1318'; ctx.fillRect(tx, sy + 14, 14, 118);
+        ctx.fillStyle = '#38414e'; ctx.fillRect(tx + 2, sy + 18, 4, 110);
+        // Tiny green/blue charging status LED above each slot
+        ctx.fillStyle = (t % 4 === 1) ? '#38bdf8' : '#22c55e';
+        ctx.beginPath(); ctx.arc(tx + 7, sy + 6, 3.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Subtle diagonal glass reflection sheen
+    const sheen = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh * 0.6);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.12)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.03)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = sheen; ctx.fillRect(wx, wy, ww, wh);
+
+    // White A4 laminated usage guide taped on the front glass (matching photo 3hemdp!)
+    const px = 128, py = 138, pw = 256, ph = 318;
+    ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(px + 5, py + 6, pw, ph);
+    ctx.fillStyle = '#f6f8fa'; ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 3; ctx.strokeRect(px, py, pw, ph);
+    ctx.fillStyle = '#1e3a8a'; ctx.fillRect(px + 14, py + 16, pw - 28, 42);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('태블릿 충전함 안내', px + pw / 2, py + 44);
+    ctx.fillStyle = '#1f2937'; ctx.font = 'bold 14px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'left';
+    const rules = ['1. 사용 후 번호 확인하기', '2. 충전 케이블 바르게 꽂기', '3. 전원 끄고 문 닫아두기', '4. 충격·물기 주의하기'];
+    rules.forEach((r, idx) => ctx.fillText(r, px + 22, py + 94 + idx * 34));
+    ctx.fillStyle = '#e2e8f0'; ctx.fillRect(px + 20, py + 236, pw - 40, 58);
+    ctx.fillStyle = '#475569'; ctx.font = '13px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'center'; ctx.fillText('4학년 1반 스마트기기 관리', px + pw / 2, py + 270);
+
+    // Bottom horizontal cooling louver vents
+    for (let vy = 626; vy <= 712; vy += 14) {
+      ctx.fillStyle = '#1a1e24'; ctx.fillRect(72, vy, w - 144, 6);
+    }
+    // Silver handle & lock cylinder on right frame
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(w - 42, 310, 14, 130);
+    ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(w - 35, 286, 10, 0, Math.PI * 2); ctx.fill();
+  }, false);
+
+  // High-Detail Korean Classroom Stand Air Purifier Front Panel (matte white + glowing PM2.5 + micro-dot intake!)
+  const texAirPurifier = makeCanvasTex(512, 768, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, w, 0);
+    bg.addColorStop(0, '#eaedf0'); bg.addColorStop(0.15, '#f8f9fa'); bg.addColorStop(0.85, '#f8f9fa'); bg.addColorStop(1, '#e4e7eb');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    // Top dark recessed air-quality display strip
+    ctx.fillStyle = '#1c2128';
+    ctx.fillRect(58, 42, w - 116, 106);
+    ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 4;
+    ctx.strokeRect(58, 42, w - 116, 106);
+
+    // Glowing emerald-cyan air quality LED ring + crisp PM2.5 readout
+    const gx = 140, gy = 95;
+    const glow = ctx.createRadialGradient(gx, gy, 8, gx, gy, 38);
+    glow.addColorStop(0, 'rgba(34,211,238,0.65)'); glow.addColorStop(0.6, 'rgba(16,185,129,0.28)'); glow.addColorStop(1, 'rgba(16,185,129,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(gx, gy, 38, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(gx, gy, 24, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#a7f3d0'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('좋음', gx, gy + 6);
+
+    ctx.fillStyle = '#e0f2fe'; ctx.font = 'bold 40px monospace'; ctx.textAlign = 'left';
+    ctx.fillText('12', 206, 104);
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('PM2.5', 206, 70);
+    ctx.fillStyle = '#38bdf8'; ctx.font = '15px sans-serif';
+    ctx.fillText('㎍/㎥  AUTO', 268, 102);
+
+    // Subtle horizontal panel seam
+    ctx.fillStyle = '#d5dae0'; ctx.fillRect(28, 186, w - 56, 3);
+
+    // Fine staggered micro-perforated intake grille (authentic Samsung/LG classroom air purifier style!)
+    const cols = 22, rows = 28;
+    const gx0 = 56, gy0 = 224, dx = (w - 112) / (cols - 1), dy = 17.5;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const px = gx0 + c * dx + (r % 2 === 0 ? 0 : dx * 0.25);
+        const py = gy0 + r * dy;
+        ctx.fillStyle = '#3a414a';
+        ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath(); ctx.arc(px, py + 1.5, 2.2, 0, Math.PI); ctx.fill();
+      }
+    }
+    // Subtle lower brand badge bar
+    ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('AIR CARE PRO', w / 2, 742);
   }, false);
 
   // =========================================================================
@@ -1530,21 +1649,87 @@
     return b.build();
   })();
 
-  // Movable Multifunction Office Printer / Copier
-  const printerMesh = (() => {
-    const b = new MeshBuilder();
-    b.addBox(0, 0.54, 0, 0.64, 1.08, 0.52, [0.22, 0.24, 0.27, 1]);
-    b.addBox(0, 0.68, 0.265, 0.36, 0.46, 0.015, [0.92, 0.94, 0.95, 1]);
-    b.addBox(0, 1.09, -0.02, 0.56, 0.02, 0.44, [0.30, 0.32, 0.36, 1]);
-    return b.build();
+  // Movable High-Detail Classroom Tablet Charging Cabinet (태블릿보관함: 4 casters + steel frame + front window + top basket!)
+  const tabletCabinetParts = (() => {
+    const bodyB = new MeshBuilder();
+    const steel = [0.24, 0.27, 0.31, 1], steelLight = [0.34, 0.38, 0.43, 1], wheel = [0.10, 0.11, 0.13, 1];
+    // 4 bottom rolling casters
+    for (const [cx, cz] of [[-0.25, -0.18], [0.25, -0.18], [-0.25, 0.18], [0.25, 0.18]]) {
+      bodyB.addCylinder(cx, 0.032, cz, 0.030, 0.030, 0.036, 10, wheel);
+    }
+    // Main steel cabinet enclosure (0.64m W x 0.98m H x 0.50m D)
+    bodyB.addBox(0, 0.55, 0, 0.64, 0.98, 0.50, steel);
+    // Top beveled rim & recessed utility top
+    bodyB.addBox(0, 1.055, 0, 0.66, 0.03, 0.52, steelLight);
+    // Side ventilation cooling louvers
+    for (let vy = 0.24; vy <= 0.84; vy += 0.12) {
+      bodyB.addBox(-0.322, vy, 0, 0.008, 0.025, 0.32, [0.14, 0.16, 0.19, 1]);
+      bodyB.addBox( 0.322, vy, 0, 0.008, 0.025, 0.32, [0.14, 0.16, 0.19, 1]);
+    }
+    // Semi-clear storage basket sitting on top (matching photo 3hemdp!)
+    bodyB.addBox(-0.08, 1.15, -0.02, 0.34, 0.16, 0.26, [0.84, 0.87, 0.90, 0.92]);
+    bodyB.addBox(-0.08, 1.23, -0.02, 0.35, 0.016, 0.27, [0.92, 0.94, 0.96, 1]);
+
+    // Dedicated Front Door Textured Quad (+Z face mapped [0..1] cleanly!)
+    const frontB = new MeshBuilder();
+    const fx = 0.30, fy0 = 0.08, fy1 = 1.02, fz = 0.254;
+    const pts = [[-fx, fy0, fz], [fx, fy0, fz], [fx, fy1, fz], [-fx, fy1, fz]];
+    const uvs = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    for (let i = 0; i < 4; i++) {
+      frontB.pos.push(pts[i][0], pts[i][1], pts[i][2]);
+      frontB.norm.push(0, 0, 1);
+      frontB.uv.push(uvs[i][0], uvs[i][1]);
+      frontB.col.push(1, 1, 1, 1);
+    }
+    frontB.idx.push(0, 1, 2, 0, 2, 3);
+
+    // Brushed aluminum push handles & lock accents
+    const metalB = new MeshBuilder();
+    const chrome = [0.78, 0.81, 0.85, 1];
+    metalB.addBox(-0.35, 0.96, 0, 0.022, 0.022, 0.34, chrome); // left push bar
+    metalB.addBox(-0.335, 0.96, -0.14, 0.04, 0.020, 0.020, chrome);
+    metalB.addBox(-0.335, 0.96,  0.14, 0.04, 0.020, 0.020, chrome);
+    metalB.addBox(0.24, 0.56, 0.262, 0.018, 0.14, 0.018, chrome); // door pull handle
+    return { body: bodyB.build(), front: frontB.build(), metal: metalB.build() };
   })();
 
-  // Movable White Side Stand
-  const whiteStandMesh = (() => {
-    const b = new MeshBuilder();
-    b.addBox(0, 0.36, 0, 0.38, 0.72, 0.32, [0.93, 0.94, 0.95, 1]);
-    b.addBox(0, 0.725, 0, 0.34, 0.02, 0.28, [0.18, 0.20, 0.22, 1]);
-    return b.build();
+  // Movable High-Detail Classroom Stand Air Purifier (공기청정기: matte white + top louver exhaust + glowing PM2.5 front!)
+  const airPurifierParts = (() => {
+    const bodyB = new MeshBuilder();
+    const white = [0.95, 0.96, 0.97, 1], whiteSide = [0.90, 0.91, 0.93, 1], baseDark = [0.20, 0.22, 0.25, 1];
+    // Recessed dark base plinth
+    bodyB.addBox(0, 0.022, 0, 0.38, 0.044, 0.26, baseDark);
+    // Main sleek matte-white body (0.42m W x 0.72m H x 0.30m D)
+    bodyB.addBox(0, 0.40, 0, 0.42, 0.72, 0.30, white);
+    // Subtle chamfered top rim framing the exhaust vent
+    bodyB.addBox(0, 0.768, -0.125, 0.42, 0.024, 0.05, whiteSide);
+    bodyB.addBox(0, 0.768,  0.125, 0.42, 0.024, 0.05, whiteSide);
+    bodyB.addBox(-0.185, 0.768, 0, 0.05, 0.024, 0.20, whiteSide);
+    bodyB.addBox( 0.185, 0.768, 0, 0.05, 0.024, 0.20, whiteSide);
+    // Side recessed carry grip pockets
+    bodyB.addBox(-0.212, 0.60, 0, 0.008, 0.09, 0.10, [0.76, 0.78, 0.81, 1]);
+    bodyB.addBox( 0.212, 0.60, 0, 0.008, 0.09, 0.10, [0.76, 0.78, 0.81, 1]);
+
+    // Dedicated Front Panel Textured Quad (+Z face with glowing PM2.5 display + perforated intake!)
+    const frontB = new MeshBuilder();
+    const fx = 0.202, fy0 = 0.055, fy1 = 0.745, fz = 0.153;
+    const pts = [[-fx, fy0, fz], [fx, fy0, fz], [fx, fy1, fz], [-fx, fy1, fz]];
+    const uvs = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    for (let i = 0; i < 4; i++) {
+      frontB.pos.push(pts[i][0], pts[i][1], pts[i][2]);
+      frontB.norm.push(0, 0, 1);
+      frontB.uv.push(uvs[i][0], uvs[i][1]);
+      frontB.col.push(1, 1, 1, 1);
+    }
+    frontB.idx.push(0, 1, 2, 0, 2, 3);
+
+    // Top dark recessed air-exhaust chamber + 5 crisp 3D airflow louver blades
+    const ventB = new MeshBuilder();
+    ventB.addBox(0, 0.762, 0, 0.33, 0.014, 0.20, [0.14, 0.16, 0.19, 1]);
+    for (let i = -2; i <= 2; i++) {
+      addTransformedBox(ventB, 0, 0.774, i * 0.036, 0.31, 0.008, 0.022, 0, -0.32, [0.28, 0.30, 0.34, 1]);
+    }
+    return { body: bodyB.build(), front: frontB.build(), vents: ventB.build() };
   })();
 
   // Movable Blue Board / Partition Stand
@@ -1598,9 +1783,10 @@
 
 
   // =========================================================================
-  // 5. Static Classroom Architecture (Exact Left=Window, Right=Corridor)
+  // 5. Static Classroom Architecture (8.8m W x 9.1m D x 2.85m H — Proportional 1.3m Extension!)
   // =========================================================================
-  const ROOM_W = 8.8, ROOM_D = 7.8, ROOM_H = 2.85;
+  const ROOM_W = 8.8, ROOM_D = 9.1, ROOM_H = 2.85;
+  const DZ = 0.65; // Natural +0.65m front & +0.65m back extension (+1.30m total depth!)
   const mbMatte = new MeshBuilder(), mbGloss = new MeshBuilder(), mbMetal = new MeshBuilder();
   const mbGlass = new MeshBuilder(), mbShadowOnly = new MeshBuilder();
   const texturedStatic = [], staticColliders = [], fanAnchors = [];
@@ -1620,201 +1806,208 @@
     if (opts.collide) staticColliders.push({ x, z, hw: sx / 2, hd: sz / 2 });
   }
 
-  // FLOOR & CEILING (2x HD Honey-Oak Floor + 1024px Straight Acoustic Ceiling + Ceiling Conduit)
+  // FLOOR & CEILING (Unstretched proportional UVs for 8.8m x 9.1m classroom!)
   addTexStatic(0, -0.04, 0, ROOM_W, 0.08, ROOM_D, texWoodFloor, {
-    uvScale: [4.2, 3.8], mat: [0.36, 0.0, 1.0, 0.28], bump: 0.16
+    uvScale: [4.2, 4.43], mat: [0.35, 0.0, 1.0, 0.28], bump: 0.17
   });
   addTexStatic(0, ROOM_H + 0.04, 0, ROOM_W, 0.08, ROOM_D, texCeiling, {
-    uvScale: [3.6, 3.2], color: [1.04, 1.04, 1.03, 1], mat: [0.92, 0.0, 1.0, 0.04], bump: 0.14
+    uvScale: [3.6, 3.73], color: [1.04, 1.04, 1.03, 1], mat: [0.92, 0.0, 1.0, 0.04], bump: 0.14
   });
-  addBoxMat(mbMatte, 0, ROOM_H - 0.08, 0.05, ROOM_W, 0.16, 0.34, [0.93, 0.93, 0.91, 1]);
-  // White electrical conduit running down ceiling beam right side (photo fphby9!)
-  addBoxMat(mbGloss, 2.45, ROOM_H - 0.09, -0.14, 0.028, 0.18, 0.028, [0.94, 0.95, 0.95, 1]);
+  // Central structural ceiling beam + subtle perimeter crown molding
+  addBoxMat(mbMatte, 0, ROOM_H - 0.08, 0.05, ROOM_W, 0.16, 0.36, [0.93, 0.93, 0.91, 1]);
+  addBoxMat(mbGloss, 2.45, ROOM_H - 0.09, -0.15, 0.028, 0.18, 0.028, [0.94, 0.95, 0.95, 1]);
 
-  // 4 Ceiling LED Panels + Detailed 4-Way Cassette AC + Detectors + Clean Ceiling Fan Mounts
-  for (const [lx, lz] of [[-1.95, -1.65], [1.95, -1.65], [-1.95, 1.65], [1.95, 1.65]]) {
-    addBoxMat(mbMetal, lx, ROOM_H - 0.008, lz, 1.38, 0.02, 0.40, [0.84, 0.86, 0.88, 1]);
-    addTexStatic(lx, ROOM_H - 0.015, lz, 1.32, 0.015, 0.34, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  // 8 Front-to-Back Flush Ceiling LED Light Strips (matching photo fphby9! 2 rows in front + 2 rows behind beam)
+  for (const lz of [-3.25, -1.42, 1.45, 3.25]) {
+    for (const lx of [-1.95, 1.95]) {
+      addBoxMat(mbMetal, lx, ROOM_H - 0.008, lz, 0.40, 0.02, 1.32, [0.84, 0.86, 0.88, 1]);
+      addTexStatic(lx, ROOM_H - 0.015, lz, 0.34, 0.015, 1.26, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+    }
   }
-  // Detailed 4-Way Ceiling Cassette AC (white panel + 4 dark recessed louver vents + slatted intake grille)
-  addBoxMat(mbGloss, -0.95, ROOM_H - 0.024, -1.35, 0.90, 0.048, 0.90, [0.93, 0.94, 0.95, 1]);
-  addBoxMat(mbMetal, -0.95, ROOM_H - 0.050, -1.35, 0.46, 0.008, 0.46, [0.84, 0.86, 0.88, 1]);
+
+  // Detailed 4-Way Ceiling Cassette AC (front-left bay next to LED panel, matching photo fphby9)
+  addBoxMat(mbGloss, -0.95, ROOM_H - 0.024, -1.55, 0.90, 0.048, 0.90, [0.93, 0.94, 0.95, 1]);
+  addBoxMat(mbMetal, -0.95, ROOM_H - 0.050, -1.55, 0.46, 0.008, 0.46, [0.84, 0.86, 0.88, 1]);
   for (let gx = -0.18; gx <= 0.18; gx += 0.06) {
-    addBoxMat(mbGloss, -0.95 + gx, ROOM_H - 0.055, -1.35, 0.012, 0.006, 0.42, [0.68, 0.70, 0.72, 1]);
+    addBoxMat(mbGloss, -0.95 + gx, ROOM_H - 0.055, -1.55, 0.012, 0.006, 0.42, [0.68, 0.70, 0.72, 1]);
   }
-  addBoxMat(mbGloss, -0.95, ROOM_H - 0.051, -1.68, 0.56, 0.010, 0.055, [0.22, 0.24, 0.26, 1]);
-  addBoxMat(mbGloss, -0.95, ROOM_H - 0.051, -1.02, 0.56, 0.010, 0.055, [0.22, 0.24, 0.26, 1]);
-  addBoxMat(mbGloss, -1.28, ROOM_H - 0.051, -1.35, 0.055, 0.010, 0.56, [0.22, 0.24, 0.26, 1]);
-  addBoxMat(mbGloss, -0.62, ROOM_H - 0.051, -1.35, 0.055, 0.010, 0.56, [0.22, 0.24, 0.26, 1]);
-  mbGloss.addCylinder(0.2, ROOM_H - 0.03, 1.25, 0.055, 0.055, 0.04, 12, [0.92, 0.92, 0.90, 1]);
-  mbGloss.addCylinder(1.25, ROOM_H - 0.035, 1.25, 0.09, 0.10, 0.05, 14, [0.94, 0.95, 0.95, 1]);
-  addBoxMat(mbGloss, 0.15, ROOM_H - 0.08, -3.45, 2.35, 0.11, 0.11, [0.90, 0.91, 0.92, 1]);
+  addBoxMat(mbGloss, -0.95, ROOM_H - 0.051, -1.88, 0.56, 0.010, 0.055, [0.22, 0.24, 0.26, 1]);
+  addBoxMat(mbGloss, -0.95, ROOM_H - 0.051, -1.22, 0.56, 0.010, 0.055, [0.22, 0.24, 0.26, 1]);
+  addBoxMat(mbGloss, -1.28, ROOM_H - 0.051, -1.55, 0.055, 0.010, 0.56, [0.22, 0.24, 0.26, 1]);
+  addBoxMat(mbGloss, -0.62, ROOM_H - 0.051, -1.55, 0.055, 0.010, 0.56, [0.22, 0.24, 0.26, 1]);
+  // Smoke detector, Wi-Fi AP & front projector screen housing
+  mbGloss.addCylinder(0.2, ROOM_H - 0.03, 1.45, 0.055, 0.055, 0.04, 12, [0.92, 0.92, 0.90, 1]);
+  mbGloss.addCylinder(1.25, ROOM_H - 0.035, 1.45, 0.09, 0.10, 0.05, 14, [0.94, 0.95, 0.95, 1]);
+  addBoxMat(mbGloss, 0.15, ROOM_H - 0.08, -3.45 - DZ, 2.35, 0.11, 0.11, [0.90, 0.91, 0.92, 1]);
 
-  // 4 Sleek Oscillating Ceiling Fan Mounts
-  for (const [fx, fz, baseYaw] of [[-2.05, -1.55, 0.55], [2.05, -1.55, -0.55], [-2.05, 1.75, 2.4], [2.05, 1.75, -2.4]]) {
+  // 4 Sleek Oscillating Ceiling Fan Mounts (centered naturally between each pair of LED strips!)
+  for (const [fx, fz, baseYaw] of [[-1.95, -2.34, 0.55], [1.95, -2.34, -0.55], [-1.95, 2.35, 2.4], [1.95, 2.35, -2.4]]) {
     fanAnchors.push({ x: fx, y: ROOM_H - 0.30, z: fz, baseYaw });
     mbGloss.addCylinder(fx, ROOM_H - 0.03, fz, 0.068, 0.058, 0.06, 14, [0.90, 0.91, 0.92, 1]);
     mbMetal.addCylinder(fx, ROOM_H - 0.13, fz, 0.022, 0.022, 0.18, 10, [0.80, 0.82, 0.85, 1]);
   }
 
-  // --- FRONT WALL (z = -3.9) ---
-  const wallWhite = [0.93, 0.94, 0.92, 1], wallGreen = [0.73, 0.86, 0.62, 1], baseWood = [0.46, 0.34, 0.24, 1];
-  addBoxMat(mbMatte, 0, ROOM_H/2, -3.95, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
-  addBoxMat(mbMatte, 0, 0.56, -3.89, ROOM_W, 1.12, 0.02, wallGreen);
-  addBoxMat(mbMatte, 0, 0.045, -3.88, ROOM_W, 0.09, 0.025, baseWood);
+  // --- FRONT WALL (z = -4.55) ---
+  const wallWhite = [0.93, 0.94, 0.92, 1], wallGreen = [0.73, 0.86, 0.62, 1], baseWood = [0.46, 0.34, 0.24, 1], chairRail = [0.86, 0.88, 0.84, 1];
+  addBoxMat(mbMatte, 0, ROOM_H/2, -4.60, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
+  addBoxMat(mbMatte, 0, 0.56, -4.54, ROOM_W, 1.12, 0.02, wallGreen);
+  addBoxMat(mbGloss, 0, 1.125, -4.532, ROOM_W, 0.026, 0.024, chairRail); // clean chair-rail molding
+  addBoxMat(mbMatte, 0, 0.045, -4.53, ROOM_W, 0.09, 0.025, baseWood);
 
   // HD 2048px Front Chalkboard + 3D Walnut Outer Frame Molding
-  addTexStatic(0.15, 1.66, -3.84, 5.65, 1.28, 0.06, texFrontBoard, {
+  addTexStatic(0.15, 1.66, -3.84 - DZ, 5.65, 1.28, 0.06, texFrontBoard, {
     mat: [0.38, 0.0, 1.0, 0.32], bump: 0.08, castShadow: true
   });
   const frameWood = [0.36, 0.24, 0.16, 1];
-  addBoxMat(mbMatte, 0.15, 2.31, -3.82, 5.71, 0.045, 0.085, frameWood, { castShadow: true });
-  addBoxMat(mbMatte, -2.69, 1.66, -3.82, 0.045, 1.32, 0.085, frameWood);
-  addBoxMat(mbMatte,  2.99, 1.66, -3.82, 0.045, 1.32, 0.085, frameWood);
-  addBoxMat(mbMetal, 0.15, 1.01, -3.77, 5.68, 0.035, 0.10, [0.58, 0.60, 0.62, 1], { castShadow: true });
-  addBoxMat(mbGloss, -0.55, 1.045, -3.76, 0.14, 0.038, 0.055, [0.85, 0.26, 0.24, 1]);
-  addBoxMat(mbGloss,  0.45, 1.045, -3.76, 0.14, 0.038, 0.055, [0.22, 0.48, 0.82, 1]);
-  mbGloss.addCylinder(0.88, 1.11, -3.75, 0.032, 0.032, 0.18, 10, [0.45, 0.82, 0.42, 1]);
+  addBoxMat(mbMatte, 0.15, 2.31, -3.82 - DZ, 5.71, 0.045, 0.085, frameWood, { castShadow: true });
+  addBoxMat(mbMatte, -2.69, 1.66, -3.82 - DZ, 0.045, 1.32, 0.085, frameWood);
+  addBoxMat(mbMatte,  2.99, 1.66, -3.82 - DZ, 0.045, 1.32, 0.085, frameWood);
+  addBoxMat(mbMetal, 0.15, 1.01, -3.77 - DZ, 5.68, 0.035, 0.10, [0.58, 0.60, 0.62, 1], { castShadow: true });
+  addBoxMat(mbGloss, -0.55, 1.045, -3.76 - DZ, 0.14, 0.038, 0.055, [0.85, 0.26, 0.24, 1]);
+  addBoxMat(mbGloss,  0.45, 1.045, -3.76 - DZ, 0.14, 0.038, 0.055, [0.22, 0.48, 0.82, 1]);
+  mbGloss.addCylinder(0.88, 1.11, -3.75 - DZ, 0.032, 0.032, 0.18, 10, [0.45, 0.82, 0.42, 1]);
   // HD Framed Taegeukgi + Front-Right Wall Speaker + Red Fire Alarm & Light Switches (photo 3hemdp!)
-  addTexStatic(0.15, 2.49, -3.86, 0.64, 0.42, 0.035, texFlag, { mat: [0.42, 0, 1, 0.25], bump: 0.06 });
-  addBoxMat(mbGloss, 3.35, 2.48, -3.82, 0.22, 0.26, 0.12, [0.88, 0.89, 0.88, 1]);
-  addBoxMat(mbGloss, 3.45, 1.46, -3.87, 0.14, 0.18, 0.025, [0.78, 0.18, 0.16, 1]); // red fire alarm box
-  addBoxMat(mbGloss, 3.92, 1.24, -3.87, 0.11, 0.15, 0.02, [0.95, 0.96, 0.97, 1]); // wall switch plate
+  addTexStatic(0.15, 2.49, -3.86 - DZ, 0.64, 0.42, 0.035, texFlag, { mat: [0.42, 0, 1, 0.25], bump: 0.06 });
+  addBoxMat(mbGloss, 3.35, 2.48, -3.82 - DZ, 0.22, 0.26, 0.12, [0.88, 0.89, 0.88, 1]);
+  addBoxMat(mbGloss, 3.45, 1.46, -3.87 - DZ, 0.14, 0.18, 0.025, [0.78, 0.18, 0.16, 1]); // red fire alarm box
+  addBoxMat(mbGloss, 3.92, 1.24, -3.87 - DZ, 0.11, 0.15, 0.02, [0.95, 0.96, 0.97, 1]); // wall switch plate
   // Hanging 3-pocket wall organizer
-  addBoxMat(mbGloss, -2.95, 1.02, -3.86, 0.34, 0.48, 0.025, [0.16, 0.18, 0.20, 1]);
-  addBoxMat(mbGloss, -2.95, 1.14, -3.845, 0.31, 0.11, 0.02, [0.18, 0.40, 0.72, 1]);
-  addBoxMat(mbGloss, -2.95, 1.02, -3.845, 0.31, 0.11, 0.02, [0.16, 0.62, 0.34, 1]);
-  addBoxMat(mbGloss, -2.95, 0.90, -3.845, 0.31, 0.11, 0.02, [0.88, 0.80, 0.18, 1]);
+  addBoxMat(mbGloss, -2.95, 1.02, -3.86 - DZ, 0.34, 0.48, 0.025, [0.16, 0.18, 0.20, 1]);
+  addBoxMat(mbGloss, -2.95, 1.14, -3.845 - DZ, 0.31, 0.11, 0.02, [0.18, 0.40, 0.72, 1]);
+  addBoxMat(mbGloss, -2.95, 1.02, -3.845 - DZ, 0.31, 0.11, 0.02, [0.16, 0.62, 0.34, 1]);
+  addBoxMat(mbGloss, -2.95, 0.90, -3.845 - DZ, 0.31, 0.11, 0.02, [0.88, 0.80, 0.18, 1]);
 
   // Wall-Mounted TV (Monitor screen kept 100% untouched!)
-  addTexStatic(-2.65, 2.08, -3.48, 1.62, 0.94, 0.06, null, {
+  addTexStatic(-2.65, 2.08, -3.48 - DZ, 1.62, 0.94, 0.06, null, {
     ry: 0.22, rx: 0.08, color: [0.12, 0.13, 0.15, 1], mat: [0.22, 0.1, 1, 0.55], castShadow: true
   });
-  addTexStatic(-2.64, 2.08, -3.445, 1.54, 0.86, 0.015, texTV, {
+  addTexStatic(-2.64, 2.08, -3.445 - DZ, 1.54, 0.86, 0.015, texTV, {
     ry: 0.22, rx: 0.08, mat: [0.12, 0.05, 0.4, 0.65]
   });
-  mbMetal.addCylinder(-2.65, 2.52, -3.55, 0.028, 0.028, 0.68, 10, [0.72, 0.74, 0.77, 1]);
+  mbMetal.addCylinder(-2.65, 2.52, -3.55 - DZ, 0.028, 0.028, 0.68, 10, [0.72, 0.74, 0.77, 1]);
 
-  // Oak Wood-Grain Low Storage Cabinets under Chalkboard + Cardboard Box + Teacher Stool behind Lectern (photo 3hemdp!)
-  addTexStatic(0.20, 0.36, -3.65, 4.90, 0.72, 0.42, texOakWood, {
-    uvScale: [4.0, 1.0], color: [0.95, 0.88, 0.80, 1], mat: [0.56, 0, 1, 0.20], bump: 0.12, collide: true, castShadow: true
+  // Oak Wood-Grain Low Storage Cabinets under Chalkboard (ends cleanly before Tablet Cabinet & Air Purifier!)
+  addTexStatic(-0.15, 0.36, -3.65 - DZ, 4.20, 0.72, 0.42, texOakWood, {
+    uvScale: [3.5, 1.0], color: [0.95, 0.88, 0.80, 1], mat: [0.56, 0, 1, 0.20], bump: 0.12, collide: true, castShadow: true
   });
-  for (let cx = -1.8; cx <= 2.2; cx += 0.62) {
-    addBoxMat(mbMatte, cx, 0.36, -3.435, 0.014, 0.68, 0.01, [0.46, 0.33, 0.21, 1]);
-    addBoxMat(mbMetal, cx + 0.06, 0.48, -3.43, 0.014, 0.08, 0.016, [0.74, 0.76, 0.78, 1]);
+  for (let cx = -1.80; cx <= 1.60; cx += 0.62) {
+    addBoxMat(mbMatte, cx, 0.36, -3.435 - DZ, 0.014, 0.68, 0.01, [0.46, 0.33, 0.21, 1]);
+    addBoxMat(mbMetal, cx + 0.06, 0.48, -3.43 - DZ, 0.014, 0.08, 0.016, [0.74, 0.76, 0.78, 1]);
   }
-  // Front-area blueBoard, cardboard box, teacherStool, Christmas tree, printer, and whiteStand are now interactive movables!
 
   // --- TEACHER'S ZONE (FRONT-LEFT: Woven Olive Fabric Partition + Oak Desk + Detailed Desk Accessories) ---
-  addBoxMat(mbGloss, -2.75, 0.58, -1.78, 2.55, 1.16, 0.055, [0.87, 0.88, 0.89, 1], { collide: true, castShadow: true });
-  addTexStatic(-2.75, 0.92, -1.775, 2.48, 0.36, 0.064, texPartitionFabric, { uvScale: [6, 1.5], mat: [0.86, 0, 1, 0.08], bump: 0.16 });
-  addBoxMat(mbMetal, -2.75, 1.165, -1.78, 2.57, 0.03, 0.065, [0.76, 0.78, 0.80, 1]);
-  addBoxMat(mbMetal, -2.75, 0.58, -1.775, 0.035, 1.16, 0.068, [0.76, 0.78, 0.80, 1]);
-  addBoxMat(mbGloss, -1.49, 0.58, -2.42, 0.055, 1.16, 1.32, [0.87, 0.88, 0.89, 1], { collide: true, castShadow: true });
-  addTexStatic(-1.485, 0.92, -2.42, 0.064, 0.36, 1.26, texPartitionFabric, { uvScale: [3.5, 1.5], mat: [0.86, 0, 1, 0.08], bump: 0.16 });
-  addBoxMat(mbMetal, -1.49, 1.165, -2.42, 0.065, 0.03, 1.34, [0.76, 0.78, 0.80, 1]);
+  addBoxMat(mbGloss, -2.75, 0.58, -1.78 - DZ, 2.55, 1.16, 0.055, [0.87, 0.88, 0.89, 1], { collide: true, castShadow: true });
+  addTexStatic(-2.75, 0.92, -1.775 - DZ, 2.48, 0.36, 0.064, texPartitionFabric, { uvScale: [6, 1.5], mat: [0.86, 0, 1, 0.08], bump: 0.16 });
+  addBoxMat(mbMetal, -2.75, 1.165, -1.78 - DZ, 2.57, 0.03, 0.065, [0.76, 0.78, 0.80, 1]);
+  addBoxMat(mbMetal, -2.75, 0.58, -1.775 - DZ, 0.035, 1.16, 0.068, [0.76, 0.78, 0.80, 1]);
+  addBoxMat(mbGloss, -1.49, 0.58, -2.42 - DZ, 0.055, 1.16, 1.32, [0.87, 0.88, 0.89, 1], { collide: true, castShadow: true });
+  addTexStatic(-1.485, 0.92, -2.42 - DZ, 0.064, 0.36, 1.26, texPartitionFabric, { uvScale: [3.5, 1.5], mat: [0.86, 0, 1, 0.08], bump: 0.16 });
+  addBoxMat(mbMetal, -1.49, 1.165, -2.42 - DZ, 0.065, 0.03, 1.34, [0.76, 0.78, 0.80, 1]);
 
-  addTexStatic(-2.75, 0.72, -2.28, 1.56, 0.04, 0.74, texOakWood, {
+  addTexStatic(-2.75, 0.72, -2.28 - DZ, 1.56, 0.04, 0.74, texOakWood, {
     uvScale: [2.0, 1.0], color: [1.0, 0.94, 0.86, 1], mat: [0.46, 0, 1, 0.22], bump: 0.10, collide: true, castShadow: true
   });
-  addBoxMat(mbMatte, -3.48, 0.36, -2.28, 0.05, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
-  addBoxMat(mbMatte, -2.02, 0.36, -2.28, 0.42, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
-  // Teacher desk accessories (monitor, webcam arm, keyboard, round desk fan, desk phone, file rack, tissue box, stick cup)
-  addBoxMat(mbGloss, -2.65, 0.98, -2.08, 0.56, 0.34, 0.035, [0.14, 0.15, 0.17, 1], { castShadow: true });
-  addBoxMat(mbGloss, -2.65, 0.78, -2.08, 0.08, 0.10, 0.06, [0.18, 0.19, 0.21, 1]);
-  addBoxMat(mbGloss, -2.65, 0.748, -2.32, 0.40, 0.016, 0.14, [0.16, 0.17, 0.19, 1]);
-  addBoxMat(mbGloss, -2.42, 0.98, -2.22, 0.02, 0.46, 0.02, [0.14, 0.15, 0.17, 1]); // webcam stand
-  addBoxMat(mbGloss, -2.42, 1.21, -2.22, 0.08, 0.03, 0.04, [0.12, 0.13, 0.15, 1]); // webcam head
-  mbGloss.addCylinder(-3.22, 0.87, -2.14, 0.11, 0.11, 0.06, 16, [0.94, 0.95, 0.96, 1]); // round white mini fan
-  addBoxMat(mbGloss, -3.22, 0.75, -2.14, 0.11, 0.02, 0.09, [0.92, 0.93, 0.94, 1]);
-  addBoxMat(mbGloss, -3.02, 0.78, -2.44, 0.18, 0.06, 0.20, [0.88, 0.86, 0.80, 1]); // cream desk phone
-  addBoxMat(mbGloss, -3.76, 0.88, -2.54, 0.22, 0.30, 0.24, [0.18, 0.19, 0.21, 1]); // black magazine file rack
-  addBoxMat(mbMatte, -3.76, 0.96, -2.54, 0.18, 0.24, 0.18, [0.92, 0.90, 0.84, 1]); // folders inside rack
-  addBoxMat(mbGloss, -2.32, 0.80, -1.96, 0.22, 0.11, 0.12, [0.95, 0.95, 0.93, 1]); // tissue box
-  mbGloss.addCylinder(-1.54, 1.24, -1.82, 0.07, 0.06, 0.16, 10, [0.22, 0.42, 0.72, 1]);
+  addBoxMat(mbMatte, -3.48, 0.36, -2.28 - DZ, 0.05, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
+  addBoxMat(mbMatte, -2.02, 0.36, -2.28 - DZ, 0.42, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
+  // Teacher desk accessories
+  addBoxMat(mbGloss, -2.65, 0.98, -2.08 - DZ, 0.56, 0.34, 0.035, [0.14, 0.15, 0.17, 1], { castShadow: true });
+  addBoxMat(mbGloss, -2.65, 0.78, -2.08 - DZ, 0.08, 0.10, 0.06, [0.18, 0.19, 0.21, 1]);
+  addBoxMat(mbGloss, -2.65, 0.748, -2.32 - DZ, 0.40, 0.016, 0.14, [0.16, 0.17, 0.19, 1]);
+  addBoxMat(mbGloss, -2.42, 0.98, -2.22 - DZ, 0.02, 0.46, 0.02, [0.14, 0.15, 0.17, 1]);
+  addBoxMat(mbGloss, -2.42, 1.21, -2.22 - DZ, 0.08, 0.03, 0.04, [0.12, 0.13, 0.15, 1]);
+  mbGloss.addCylinder(-3.22, 0.87, -2.14 - DZ, 0.11, 0.11, 0.06, 16, [0.94, 0.95, 0.96, 1]);
+  addBoxMat(mbGloss, -3.22, 0.75, -2.14 - DZ, 0.11, 0.02, 0.09, [0.92, 0.93, 0.94, 1]);
+  addBoxMat(mbGloss, -3.02, 0.78, -2.44 - DZ, 0.18, 0.06, 0.20, [0.88, 0.86, 0.80, 1]);
+  addBoxMat(mbGloss, -3.76, 0.88, -2.54 - DZ, 0.22, 0.30, 0.24, [0.18, 0.19, 0.21, 1]);
+  addBoxMat(mbMatte, -3.76, 0.96, -2.54 - DZ, 0.18, 0.24, 0.18, [0.92, 0.90, 0.84, 1]);
+  addBoxMat(mbGloss, -2.32, 0.80, -1.96 - DZ, 0.22, 0.11, 0.12, [0.95, 0.95, 0.93, 1]);
+  mbGloss.addCylinder(-1.54, 1.24, -1.82 - DZ, 0.07, 0.06, 0.16, 10, [0.22, 0.42, 0.72, 1]);
   for (let s = 0; s < 4; s++) {
-    addTexStatic(-1.54 + (s-1.5)*0.025, 1.48, -1.82, 0.014, 0.52, 0.014, null, {
+    addTexStatic(-1.54 + (s-1.5)*0.025, 1.48, -1.82 - DZ, 0.014, 0.52, 0.014, null, {
       rx: (s - 1.5) * 0.14, ry: s * 0.5, color: [0.14, 0.15, 0.17, 1], mat: [0.4, 0, 1, 0.2]
     });
   }
-  addBoxMat(mbMatte, -3.72, 0.62, -3.52, 1.12, 1.24, 0.36, [0.74, 0.56, 0.38, 1], { collide: true, castShadow: true });
-  // Recessed cubbies with spray bottles on teacher shelf (photo 8c66q8)
+  addBoxMat(mbMatte, -3.72, 0.62, -3.52 - DZ, 1.12, 1.24, 0.36, [0.74, 0.56, 0.38, 1], { collide: true, castShadow: true });
   for (let r = 0; r < 2; r++) {
     for (let c = 0; c < 3; c++) {
-      addBoxMat(mbMatte, -4.06 + c * 0.34, 0.35 + r * 0.48, -3.33, 0.29, 0.38, 0.03, [0.44, 0.31, 0.20, 1]);
+      addBoxMat(mbMatte, -4.06 + c * 0.34, 0.35 + r * 0.48, -3.33 - DZ, 0.29, 0.38, 0.03, [0.44, 0.31, 0.20, 1]);
     }
   }
-  mbGloss.addCylinder(-3.45, 0.32, -3.35, 0.03, 0.035, 0.22, 8, [0.94, 0.95, 0.96, 1]);
-  mbGloss.addCylinder(-3.36, 0.33, -3.35, 0.03, 0.035, 0.24, 8, [0.25, 0.58, 0.86, 1]);
+  mbGloss.addCylinder(-3.45, 0.32, -3.35 - DZ, 0.03, 0.035, 0.22, 8, [0.94, 0.95, 0.96, 1]);
+  mbGloss.addCylinder(-3.36, 0.33, -3.35 - DZ, 0.03, 0.035, 0.24, 8, [0.25, 0.58, 0.86, 1]);
   for (let i = 0; i < 22; i++) {
     const bh = 0.20 + ((i * 7) % 5) * 0.026;
     const bw = 0.026 + (i % 3) * 0.008;
-    addBoxMat(mbMatte, -4.20 + i * 0.046, 1.24 + bh / 2, -3.52, bw, bh, 0.21, bookPalette[i % bookPalette.length], { castShadow: true });
+    addBoxMat(mbMatte, -4.20 + i * 0.046, 1.24 + bh / 2, -3.52 - DZ, bw, bh, 0.21, bookPalette[i % bookPalette.length], { castShadow: true });
   }
 
-  // --- BACK WALL (z = +3.9) ---
-  addBoxMat(mbMatte, 0, ROOM_H/2, 3.95, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
-  addBoxMat(mbMatte, 0, 0.56, 3.89, ROOM_W, 1.12, 0.02, wallGreen);
-  addBoxMat(mbMatte, 0, 0.045, 3.88, ROOM_W, 0.09, 0.025, baseWood);
+  // --- BACK WALL (z = +4.55) ---
+  addBoxMat(mbMatte, 0, ROOM_H/2, 4.60, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
+  addBoxMat(mbMatte, 0, 0.56, 4.54, ROOM_W, 1.12, 0.02, wallGreen);
+  addBoxMat(mbGloss, 0, 1.125, 4.532, ROOM_W, 0.026, 0.024, chairRail);
+  addBoxMat(mbMatte, 0, 0.045, 4.53, ROOM_W, 0.09, 0.025, baseWood);
   // HD Rear Chalkboard + HD 1568px Checkered Blue/White Lockers + Birch Top!
-  addTexStatic(0.45, 1.72, 3.85, 5.55, 1.22, 0.06, texBackBoard, { mat: [0.52, 0.05, 1.0, 0.24], bump: 0.08, castShadow: true });
-  addTexStatic(0.45, 0.45, 3.66, 5.85, 0.90, 0.42, texLockers, { mat: [0.38, 0.0, 1.0, 0.34], bump: 0.14, collide: true, castShadow: true });
-  addBoxMat(mbMatte, 0.45, 0.908, 3.66, 5.87, 0.024, 0.44, [0.85, 0.74, 0.59, 1]);
-  // Oak Wood-Grain Tall Cleaning Cabinet + Handles + Spray Bottle (mop & broom are now movable!)
-  addTexStatic(-3.65, 0.78, 3.60, 0.96, 1.56, 0.48, texOakWood, {
+  addTexStatic(0.45, 1.72, 3.85 + DZ, 5.55, 1.22, 0.06, texBackBoard, { mat: [0.52, 0.05, 1.0, 0.24], bump: 0.08, castShadow: true });
+  addTexStatic(0.45, 0.45, 3.66 + DZ, 5.85, 0.90, 0.42, texLockers, { mat: [0.38, 0.0, 1.0, 0.34], bump: 0.14, collide: true, castShadow: true });
+  addBoxMat(mbMatte, 0.45, 0.908, 3.66 + DZ, 5.87, 0.024, 0.44, [0.85, 0.74, 0.59, 1]);
+  // Oak Wood-Grain Tall Cleaning Cabinet + Handles + Spray Bottle
+  addTexStatic(-3.65, 0.78, 3.60 + DZ, 0.96, 1.56, 0.48, texOakWood, {
     uvScale: [1.2, 2.0], color: [0.92, 0.84, 0.74, 1], mat: [0.56, 0, 1, 0.18], bump: 0.12, collide: true, castShadow: true
   });
-  addBoxMat(mbMatte, -3.65, 0.78, 3.355, 0.015, 1.50, 0.01, [0.48, 0.34, 0.21, 1]);
-  addBoxMat(mbMetal, -3.72, 0.86, 3.348, 0.016, 0.09, 0.018, [0.74, 0.76, 0.78, 1]);
-  addBoxMat(mbMetal, -3.58, 0.86, 3.348, 0.016, 0.09, 0.018, [0.74, 0.76, 0.78, 1]);
-  mbGloss.addCylinder(-3.45, 1.66, 3.55, 0.035, 0.045, 0.20, 8, [0.35, 0.74, 0.92, 1]);
+  addBoxMat(mbMatte, -3.65, 0.78, 3.355 + DZ, 0.015, 1.50, 0.01, [0.48, 0.34, 0.21, 1]);
+  addBoxMat(mbMetal, -3.72, 0.86, 3.348 + DZ, 0.016, 0.09, 0.018, [0.74, 0.76, 0.78, 1]);
+  addBoxMat(mbMetal, -3.58, 0.86, 3.348 + DZ, 0.016, 0.09, 0.018, [0.74, 0.76, 0.78, 1]);
+  mbGloss.addCylinder(-3.45, 1.66, 3.55 + DZ, 0.035, 0.045, 0.20, 8, [0.35, 0.74, 0.92, 1]);
 
-  // --- WINDOW WALL (x = -4.4, LEFT SIDE — Openable Window Bays with Frames, Mullions & Roller Blinds) ---
+  // --- WINDOW WALL (x = -4.4, LEFT SIDE — 2x 4-Pane Proportioned Window Bays across 9.1m!) ---
   addBoxMat(mbMatte, -4.45, 0.48, 0, 0.1, 0.96, ROOM_D, wallGreen);
+  addBoxMat(mbMatte, -4.39, 0.045, 0, 0.025, 0.09, ROOM_D, baseWood); // continuous wood baseboard
   addBoxMat(mbMatte, -4.45, 2.72, 0, 0.1, 0.26, ROOM_D, wallWhite);
   addBoxMat(mbMatte, -4.44, 1.42, 0.05, 0.18, 2.85, 0.50, wallWhite, { castShadow: true });
   addBoxMat(mbMatte, -4.34, 0.48, 0.05, 0.02, 0.96, 0.50, wallGreen);
-  addBoxMat(mbMatte, -4.44, 1.42, 3.55, 0.14, 2.85, 0.72, wallWhite);
-  addBoxMat(mbMatte, -4.44, 1.42, -3.55, 0.14, 2.85, 0.72, wallWhite);
+  addBoxMat(mbMatte, -4.44, 1.42,  4.16, 0.14, 2.85, 0.78, wallWhite);
+  addBoxMat(mbMatte, -4.44, 1.42, -4.16, 0.14, 2.85, 0.78, wallWhite);
   addBoxMat(mbGloss, -4.30, 0.97, 0, 0.28, 0.06, ROOM_D, [0.24, 0.26, 0.28, 1], { castShadow: true });
+  // Subtle classroom wall electrical outlet plates below window sill
+  for (const oz of [-2.4, 2.2]) {
+    addBoxMat(mbGloss, -4.39, 0.34, oz, 0.016, 0.09, 0.12, [0.94, 0.95, 0.96, 1]);
+  }
 
-  // Aluminum Window Frames, Vertical Mullions, Clear Glass & Top Roller Blind Cassettes
+  // Aluminum Window Frames, 3 Vertical Mullions per Bay (4 crisp panes each!), Clear Glass & Top Roller Cassettes
   const winFrame = [0.22, 0.24, 0.27, 1], winCassette = [0.91, 0.92, 0.93, 1];
   const windowBays = [
-    { zMin: -3.19, zMax: -0.20, mullions: [-2.19, -1.19] },
-    { zMin:  0.30, zMax:  3.19, mullions: [ 1.26,  2.23] }
+    { zMin: -3.77, zMax: -0.20, mullions: [-2.88, -1.98, -1.09] },
+    { zMin:  0.30, zMax:  3.77, mullions: [ 1.17,  2.04,  2.90] }
   ];
   for (const bay of windowBays) {
     const zc = (bay.zMin + bay.zMax) * 0.5, sz = bay.zMax - bay.zMin;
-    // Outer frame rails & jambs
     addBoxMat(mbMetal, -4.46, 2.57, zc, 0.09, 0.045, sz + 0.04, winFrame, { castShadow: true });
     addBoxMat(mbMetal, -4.46, 1.01, zc, 0.09, 0.045, sz + 0.04, winFrame);
     addBoxMat(mbMetal, -4.46, 1.79, bay.zMin, 0.09, 1.58, 0.045, winFrame, { castShadow: true });
     addBoxMat(mbMetal, -4.46, 1.79, bay.zMax, 0.09, 1.58, 0.045, winFrame, { castShadow: true });
-    // Horizontal transom bar & vertical mullions (real sunlight & shadow dividers!)
     addBoxMat(mbMetal, -4.46, 2.18, zc, 0.055, 0.032, sz, winFrame);
     for (const mz of bay.mullions) {
       addBoxMat(mbMetal, -4.46, 1.79, mz, 0.065, 1.56, 0.042, winFrame, { castShadow: true });
     }
-    // Clear window glass pane (subtle cool reflection so blue sky & sun remain vibrant!)
     addBoxMat(mbGlass, -4.48, 1.79, zc, 0.015, 1.54, sz - 0.04, [0.84, 0.93, 1.0, 0.12]);
-    // White top roller blind cassette box
     addBoxMat(mbGloss, -4.38, 2.60, zc, 0.09, 0.075, sz + 0.06, winCassette);
   }
   addTexStatic(-4.34, 2.24, 0.05, 0.035, 0.18, 0.38, texClock, { mat: [0.35, 0.0, 0.6, 0.3] });
   addBoxMat(mbGloss, -4.34, 1.86, 0.05, 0.02, 0.28, 0.34, [0.95, 0.96, 0.97, 1]);
-  addBoxMat(mbGloss, -4.34, 1.38, 0.05, 0.008, 0.56, 0.008, [0.35, 0.36, 0.38, 1]); // pull-cord string
-  addBoxMat(mbGloss, -4.34, 1.06, 0.05, 0.032, 0.095, 0.062, [0.22, 0.68, 0.36, 1]); // green pull-cord handle
-  addTexStatic(-4.36, 1.62, 3.55, 0.015, 1.15, 0.56, texPoster, { mat: [0.72, 0, 1, 0.1] });
+  addBoxMat(mbGloss, -4.34, 1.38, 0.05, 0.008, 0.56, 0.008, [0.35, 0.36, 0.38, 1]);
+  addBoxMat(mbGloss, -4.34, 1.06, 0.05, 0.032, 0.095, 0.062, [0.22, 0.68, 0.36, 1]);
+  addTexStatic(-4.36, 1.62, 4.16, 0.015, 1.15, 0.56, texPoster, { mat: [0.72, 0, 1, 0.1] });
 
-  // --- CORRIDOR WALL (x = +4.4, RIGHT SIDE) ---
-  addBoxMat(mbMatte, 4.45, 0.50, -3.55, 0.1, 1.0, 0.72, wallGreen);
-  addBoxMat(mbMatte, 4.45, 1.92, -3.55, 0.1, 1.85, 0.72, wallWhite);
-  addBoxMat(mbMatte, 4.45, 0.50, 3.55, 0.1, 1.0, 0.72, wallGreen);
-  addBoxMat(mbMatte, 4.45, 1.92, 3.55, 0.1, 1.85, 0.72, wallWhite);
+  // --- CORRIDOR WALL (x = +4.4, RIGHT SIDE — Naturally Proportioned 6-Panel Sliding Doors & Windows!) ---
+  addBoxMat(mbMatte, 4.45, 0.50, -4.17, 0.1, 1.0, 0.76, wallGreen);
+  addBoxMat(mbMatte, 4.45, 1.92, -4.17, 0.1, 1.85, 0.76, wallWhite);
+  addBoxMat(mbGloss, 4.395, 1.01, -4.17, 0.02, 0.025, 0.76, chairRail);
+  addBoxMat(mbMatte, 4.45, 0.50,  4.17, 0.1, 1.0, 0.76, wallGreen);
+  addBoxMat(mbMatte, 4.45, 1.92,  4.17, 0.1, 1.85, 0.76, wallWhite);
+  addBoxMat(mbGloss, 4.395, 1.01,  4.17, 0.02, 0.025, 0.76, chairRail);
   addBoxMat(mbMatte, 4.45, 2.75, 0, 0.1, 0.22, ROOM_D, wallWhite);
-  addBoxMat(mbMatte, 4.42, 1.92, 0.02, 0.16, 1.85, 0.48, wallWhite, { castShadow: true });
-  addBoxMat(mbMatte, 4.42, 0.50, 0.02, 0.16, 1.00, 0.48, wallGreen, { castShadow: true });
+  addBoxMat(mbMatte, 4.42, 1.92, 0.02, 0.16, 1.85, 0.52, wallWhite, { castShadow: true });
+  addBoxMat(mbMatte, 4.42, 0.50, 0.02, 0.16, 1.00, 0.52, wallGreen, { castShadow: true });
   // Decorative Pearl-Studded Wooden Wall Mirror (photo jrg102!)
   addBoxMat(mbMatte, 4.33, 1.56, 0.02, 0.032, 0.68, 0.42, [0.44, 0.28, 0.18, 1]);
   for (const [my, mz] of [[1.86,-0.15],[1.86,0.19],[1.26,-0.15],[1.26,0.19],[1.56,-0.15],[1.56,0.19]]) {
@@ -1823,61 +2016,72 @@
   addTexStatic(4.310, 1.56, 0.02, 0.01, 0.58, 0.32, null, { color: [0.84, 0.90, 0.94, 1], mat: [0.04, 0.92, 0.3, 1.35] });
 
   const doorOak = [0.69, 0.52, 0.36, 1], doorTrim = [0.56, 0.41, 0.27, 1];
-  function buildCorridorBay(zCenter, isDoor) {
-    addBoxMat(mbMatte, 4.42, 2.18, zCenter, 0.10, 0.08, 3.04, doorTrim);
-    addBoxMat(mbMatte, 4.42, 2.66, zCenter, 0.10, 0.07, 3.04, doorTrim);
-    addBoxMat(mbMatte, 4.42, 1.35, zCenter - 1.50, 0.10, 2.68, 0.08, doorTrim);
-    addBoxMat(mbMatte, 4.42, 1.35, zCenter + 1.50, 0.10, 2.68, 0.08, doorTrim);
-    addBoxMat(mbMetal, 4.40, 0.008, zCenter, 0.09, 0.016, 3.00, [0.62, 0.64, 0.66, 1]); // sliding floor metal track
-    addBoxMat(mbGlass, 4.44, 2.42, zCenter, 0.02, 0.42, 2.94, [0.84, 0.91, 0.96, 0.25]);
-    for (let mz = -0.75; mz <= 0.75; mz += 0.75) addBoxMat(mbMatte, 4.42, 2.42, zCenter + mz, 0.06, 0.44, 0.05, doorTrim);
-    // Textured warm oak wood-grain lower sliding door panels!
-    addTexStatic(4.41, 0.58, zCenter, 0.07, 1.16, 2.96, texOakWood, {
-      uvScale: [2.4, 1.2], color: [0.92, 0.82, 0.70, 1], mat: [0.58, 0, 1, 0.16], bump: 0.14, castShadow: true
+  function buildCorridorBay(zMin, zMax, doorSide) {
+    const zCenter = (zMin + zMax) * 0.5;
+    const span = zMax - zMin; // ~3.53m naturally divided into 6 crisp ~0.59m glass/wood divisions!
+    const half = span * 0.5;
+    addBoxMat(mbMatte, 4.42, 2.18, zCenter, 0.10, 0.08, span + 0.04, doorTrim);
+    addBoxMat(mbMatte, 4.42, 2.66, zCenter, 0.10, 0.07, span + 0.04, doorTrim);
+    addBoxMat(mbMatte, 4.42, 1.35, zMin, 0.10, 2.68, 0.08, doorTrim);
+    addBoxMat(mbMatte, 4.42, 1.35, zMax, 0.10, 2.68, 0.08, doorTrim);
+    addBoxMat(mbMetal, 4.40, 0.008, zCenter, 0.09, 0.016, span, [0.62, 0.64, 0.66, 1]);
+    // Upper transom glass + 4 evenly-spaced transom mullions (5 crisp upper panes!)
+    addBoxMat(mbGlass, 4.44, 2.42, zCenter, 0.02, 0.42, span - 0.08, [0.84, 0.91, 0.96, 0.25]);
+    for (let k = 1; k <= 4; k++) {
+      addBoxMat(mbMatte, 4.42, 2.42, zMin + (span * k) / 5, 0.06, 0.44, 0.05, doorTrim);
+    }
+    // Warm oak wood-grain lower sliding door & partition panels (proportional UV!)
+    addTexStatic(4.41, 0.58, zCenter, 0.07, 1.16, span - 0.06, texOakWood, {
+      uvScale: [2.85, 1.2], color: [0.92, 0.82, 0.70, 1], mat: [0.58, 0, 1, 0.16], bump: 0.14, castShadow: true
     });
-    addBoxMat(mbMatte, 4.40, 0.58, zCenter, 0.08, 1.16, 0.06, doorTrim);
-    for (let gy of [0.28, 0.58, 0.88]) addBoxMat(mbMatte, 4.37, gy, zCenter, 0.012, 0.022, 2.88, doorTrim);
-    addBoxMat(mbGlass, 4.43, 1.44, zCenter, 0.02, 0.46, 2.92, [0.92, 0.95, 0.97, 0.76]);
-    addBoxMat(mbGlass, 4.43, 1.90, zCenter, 0.02, 0.46, 2.92, [0.84, 0.91, 0.96, 0.26]);
-    addBoxMat(mbMatte, 4.415, 1.46, zCenter - 0.75, 0.008, 0.34, 0.26, [0.95, 0.92, 0.68, 1]);
-    addBoxMat(mbMatte, 4.415, 1.48, zCenter + 0.72, 0.008, 0.36, 0.28, [0.95, 0.96, 0.98, 1]);
-    for (const mz of [-1.0, -0.5, 0, 0.5, 1.0]) addBoxMat(mbMatte, 4.41, 1.66, zCenter + mz, 0.06, 1.02, 0.055, doorOak);
-    // Brushed metallic vertical tubular door handle + mounting brackets
-    const hz = zCenter + (isDoor > 0 ? 1.25 : -1.25);
+    // Vertical sliding door seam separating ~1.12m door leaf from corridor window bay
+    const doorSeamZ = doorSide < 0 ? (zMin + 1.14) : (zMax - 1.14);
+    addBoxMat(mbMatte, 4.395, 1.09, doorSeamZ, 0.09, 2.16, 0.065, doorTrim);
+    for (let gy of [0.28, 0.58, 0.88]) addBoxMat(mbMatte, 4.37, gy, zCenter, 0.012, 0.022, span - 0.10, doorTrim);
+    // Mid frosted + upper clear corridor window glass
+    addBoxMat(mbGlass, 4.43, 1.44, zCenter, 0.02, 0.46, span - 0.08, [0.92, 0.95, 0.97, 0.76]);
+    addBoxMat(mbGlass, 4.43, 1.90, zCenter, 0.02, 0.46, span - 0.08, [0.84, 0.91, 0.96, 0.26]);
+    // Classroom corridor notices taped neatly to window panes
+    addBoxMat(mbMatte, 4.415, 1.46, zCenter - 0.85, 0.008, 0.34, 0.26, [0.95, 0.92, 0.68, 1]);
+    addBoxMat(mbMatte, 4.415, 1.48, zCenter + 0.82, 0.008, 0.36, 0.28, [0.95, 0.96, 0.98, 1]);
+    // 5 evenly-spaced vertical oak mullions (6 balanced ~0.59m window panes, zero stretching!)
+    for (let k = 1; k <= 5; k++) {
+      addBoxMat(mbMatte, 4.41, 1.66, zMin + (span * k) / 6, 0.06, 1.02, 0.055, doorOak);
+    }
+    // Brushed metallic vertical tubular sliding door handle near outer edge of door leaf
+    const hz = doorSide < 0 ? (zMin + 0.26) : (zMax - 0.26);
     addBoxMat(mbMetal, 4.345, 0.95, hz, 0.020, 0.34, 0.020, [0.78, 0.80, 0.83, 1]);
     addBoxMat(mbMetal, 4.365, 1.09, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
     addBoxMat(mbMetal, 4.365, 0.81, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
   }
-  buildCorridorBay(-1.74, -1);
-  buildCorridorBay( 1.78,  1);
+  buildCorridorBay(-3.79, -0.24, -1);
+  buildCorridorBay( 0.28,  3.79,  1);
 
-  // HD Real Photo Hallway Exterior View outside the Corridor Glass!
-  addBoxMat(mbMatte, 5.65, -0.02, 0, 2.4, 0.04, 8.2, [0.80, 0.81, 0.80, 1]);
-  addBoxMat(mbMatte, 5.65, 2.82, 0, 2.4, 0.08, 8.2, [0.92, 0.93, 0.94, 1]);
-  addTexStatic(6.65, 1.72, 0, 0.06, 2.2, 7.8, texHallwayView, { mat: [0.8, 0, 0, 0.1] });
-  addTexStatic(5.65, 2.75, -1.6, 0.4, 0.03, 1.4, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addTexStatic(5.65, 2.75,  1.6, 0.4, 0.03, 1.4, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addBoxMat(mbMatte, 5.15, 2.74, 0, 0.075, 0.075, 7.6, [0.24, 0.44, 0.68, 1]);
+  // HD Real Photo Hallway Exterior View spanning full 9.1m corridor length!
+  addBoxMat(mbMatte, 5.65, -0.02, 0, 2.4, 0.04, 9.6, [0.80, 0.81, 0.80, 1]);
+  addBoxMat(mbMatte, 5.65, 2.82, 0, 2.4, 0.08, 9.6, [0.92, 0.93, 0.94, 1]);
+  addTexStatic(6.65, 1.72, 0, 0.06, 2.2, 9.4, texHallwayView, { mat: [0.8, 0, 0, 0.1] });
+  addTexStatic(5.65, 2.75, -2.2, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  addTexStatic(5.65, 2.75,  2.2, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  addBoxMat(mbMatte, 5.15, 2.74, 0, 0.075, 0.075, 9.2, [0.24, 0.44, 0.68, 1]);
 
   // Tall Oak Cabinet + Mini Basketball Hoop (3D Woven Net!) + Sculpted Cowboy Hat
-  addTexStatic(4.10, 1.02, -0.58, 0.56, 2.04, 0.62, texOakWood, {
+  const hoopZ = -0.64;
+  addTexStatic(4.10, 1.02, hoopZ, 0.56, 2.04, 0.62, texOakWood, {
     uvScale: [1.0, 2.4], color: [0.96, 0.88, 0.76, 1], mat: [0.56, 0, 1, 0.18], bump: 0.12, collide: true, castShadow: true
   });
-  addBoxMat(mbGloss, 4.12, 1.02, -0.58, 0.52, 2.02, 0.64, [0.22, 0.23, 0.25, 1]);
-  addBoxMat(mbGloss, 3.80, 1.72, -0.58, 0.025, 0.34, 0.46, [0.94, 0.95, 0.96, 1], { castShadow: true });
-  addBoxMat(mbGloss, 3.785, 1.72, -0.58, 0.01, 0.16, 0.22, [0.15, 0.16, 0.18, 1]);
-  // Circular orange hoop rim + 3D braided white/red net cords!
+  addBoxMat(mbGloss, 4.12, 1.02, hoopZ, 0.52, 2.02, 0.64, [0.22, 0.23, 0.25, 1]);
+  addBoxMat(mbGloss, 3.80, 1.72, hoopZ, 0.025, 0.34, 0.46, [0.94, 0.95, 0.96, 1], { castShadow: true });
+  addBoxMat(mbGloss, 3.785, 1.72, hoopZ, 0.01, 0.16, 0.22, [0.15, 0.16, 0.18, 1]);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    const rx = 3.66 + Math.cos(a) * 0.11, rz = -0.58 + Math.sin(a) * 0.11;
+    const rx = 3.66 + Math.cos(a) * 0.11, rz = hoopZ + Math.sin(a) * 0.11;
     addBoxMat(mbGloss, rx, 1.59, rz, 0.024, 0.018, 0.055, [0.88, 0.26, 0.16, 1]);
-    addTransformedBox(mbGloss, 3.66 + Math.cos(a)*0.09, 1.48, -0.58 + Math.sin(a)*0.09, 0.008, 0.21, 0.008, a, 0.22, i%2===0 ? [0.95,0.95,0.95,1] : [0.84,0.22,0.22,1]);
+    addTransformedBox(mbGloss, 3.66 + Math.cos(a)*0.09, 1.48, hoopZ + Math.sin(a)*0.09, 0.008, 0.21, 0.008, a, 0.22, i%2===0 ? [0.95,0.95,0.95,1] : [0.84,0.22,0.22,1]);
   }
-  // Sculpted Dark Brown Cowboy Hat (upturned brim + pinched crown + leather band!)
-  mbMatte.addCylinder(4.10, 2.055, -0.58, 0.26, 0.28, 0.026, 16, [0.24, 0.19, 0.16, 1]);
-  mbMatte.addCylinder(4.10, 2.085, -0.58, 0.145, 0.148, 0.024, 16, [0.14, 0.10, 0.08, 1]); // leather hatband
-  mbMatte.addCylinder(4.10, 2.14,  -0.58, 0.105, 0.142, 0.12, 16, [0.22, 0.17, 0.14, 1]);
-  // Hanging-color-board cardboard box & wooden cubby bookshelf are now interactive movables!
+  mbMatte.addCylinder(4.10, 2.055, hoopZ, 0.26, 0.28, 0.026, 16, [0.24, 0.19, 0.16, 1]);
+  mbMatte.addCylinder(4.10, 2.085, hoopZ, 0.145, 0.148, 0.024, 16, [0.14, 0.10, 0.08, 1]);
+  mbMatte.addCylinder(4.10, 2.14,  hoopZ, 0.105, 0.142, 0.12, 16, [0.22, 0.17, 0.14, 1]);
 
 
   const staticMatteVAO = mbMatte.build(), staticGlossVAO = mbGloss.build();
@@ -1902,8 +2106,8 @@
     }
     else if (type === 'teacherStool') { hw = 0.21; hd = 0.20; height = 0.94; mass = 4.8; shadowScale = [0.54, 0.54]; label = '교사 보조의자'; }
     else if (type === 'blueBoard') { hw = 0.42; hd = 0.08; height = 0.85; mass = 4.5; shadowScale = [0.92, 0.26]; label = '파란 보드판'; }
-    else if (type === 'printer') { hw = 0.32; hd = 0.26; height = 1.10; mass = 22.0; shadowScale = [0.76, 0.64]; label = '복합기 프린터'; }
-    else if (type === 'whiteStand') { hw = 0.19; hd = 0.16; height = 0.74; mass = 7.0; shadowScale = [0.48, 0.42]; label = '흰색 보조장'; }
+    else if (type === 'tabletCabinet') { hw = 0.34; hd = 0.26; height = 1.24; mass = 20.0; shadowScale = [0.78, 0.64]; label = '태블릿 보관함'; }
+    else if (type === 'airPurifier') { hw = 0.21; hd = 0.16; height = 0.79; mass = 8.5; shadowScale = [0.52, 0.42]; label = '공기청정기'; }
     else if (type === 'bookshelf') { hw = 0.22; hd = 0.81; height = 1.30; mass = 26.0; shadowScale = [0.56, 1.74]; label = '교실 책장'; }
     else if (type === 'mop') { hw = 0.20; hd = 0.16; height = 1.46; mass = 1.5; shadowScale = [0.44, 0.26]; label = '대걸레'; }
     else if (type === 'broom') { hw = 0.14; hd = 0.14; height = 1.42; mass = 1.2; shadowScale = [0.32, 0.22]; label = '빗자루'; }
@@ -1957,54 +2161,55 @@
     updateSelBar();
     updateUndoUI();
 
-    // Core classroom fixtures that are now interactive, pushable, rotatable & deletable!
-    createMovable('lectern', 0.22, -2.55, 0);
-    createMovable('officeChair', -2.75, -2.92, 0.25);
-    createMovable('bin', 4.16, 2.22, -Math.PI/2, { tex: texBinGreen, label: '초록 분리수거함' });
-    createMovable('bin', 4.16, 2.60, -Math.PI/2, { tex: texBinOrange, label: '주황 분리수거함' });
-    createMovable('bin', 4.16, 2.98, -Math.PI/2, { tex: texBinBlue, label: '파랑 분리수거함' });
+    // Core classroom fixtures (spacious 9.1m depth proportions!)
+    createMovable('lectern', 0.22, -3.15, 0);
+    createMovable('officeChair', -2.75, -3.56, 0.25);
+    createMovable('bin', 4.16, 2.65, -Math.PI/2, { tex: texBinGreen, label: '초록 분리수거함' });
+    createMovable('bin', 4.16, 3.03, -Math.PI/2, { tex: texBinOrange, label: '주황 분리수거함' });
+    createMovable('bin', 4.16, 3.41, -Math.PI/2, { tex: texBinBlue, label: '파랑 분리수거함' });
 
-    // Newly controllable classroom objects (front, window-side, corridor-side, cleaning corner)
-    createMovable('blueBoard', -0.82, -3.32, 0);
-    createMovable('smallBox', 0.05, -3.16, 0, { size: [0.50, 0.52, 0.34], color: [0.76, 0.62, 0.46, 1], label: '앞 종이박스' });
-    createMovable('teacherStool', 0.92, -3.14, 0);
-    createMovable('tree', 1.62, -3.36, 0);
-    createMovable('printer', 2.28, -3.45, 0);
-    createMovable('whiteStand', 2.86, -3.52, 0);
-    createMovable('smallBox', -4.14, 0.85, 0, { size: [0.38, 0.40, 0.55], color: [0.72, 0.58, 0.42, 1], label: '창가 박스 1' });
-    createMovable('smallBox', -4.14, -0.75, 0, { size: [0.36, 0.36, 0.48], color: [0.78, 0.63, 0.46, 1], label: '창가 박스 2' });
-    createMovable('cardboardBox', 4.06, -1.24, 0);
-    createMovable('bookshelf', 4.14, 1.05, 0);
-    createMovable('mop', -4.08, 3.06, 0);
-    createMovable('broom', -4.22, 3.24, 0);
+    // Front-wall & side interactive fixtures (Tablet Charging Cabinet + Air Purifier!)
+    createMovable('blueBoard', -0.82, -3.96, 0);
+    createMovable('smallBox', 0.05, -3.82, 0, { size: [0.50, 0.52, 0.34], color: [0.76, 0.62, 0.46, 1], label: '앞 종이박스' });
+    createMovable('teacherStool', 0.92, -3.78, 0);
+    createMovable('tree', 1.62, -3.96, 0);
+    createMovable('tabletCabinet', 2.30, -4.18, 0);
+    createMovable('airPurifier', 2.92, -4.24, 0);
+    createMovable('smallBox', -4.14,  1.05, 0, { size: [0.38, 0.40, 0.55], color: [0.72, 0.58, 0.42, 1], label: '창가 박스 1' });
+    createMovable('smallBox', -4.14, -0.95, 0, { size: [0.36, 0.36, 0.48], color: [0.78, 0.63, 0.46, 1], label: '창가 박스 2' });
+    createMovable('cardboardBox', 4.06, -1.36, 0);
+    createMovable('bookshelf', 4.14, 1.25, 0);
+    createMovable('mop', -4.08, 3.70, 0);
+    createMovable('broom', -4.22, 3.88, 0);
 
     if (preset === 'default') {
+      // Realistic 1.28m front-to-back row spacing for standard student desks & comfortable walkways!
       const leftSeats = [
-        [-3.25, -0.95], [-2.55, -0.95], [-1.85, -0.95],
-        [-3.25,  0.15], [-2.55,  0.15],
-        [-3.25,  1.25], [-2.55,  1.25], [-1.85,  1.25],
-        [-2.90,  2.35], [-2.20,  2.35],
+        [-3.25, -1.40], [-2.55, -1.40], [-1.85, -1.40],
+        [-3.25, -0.12], [-2.55, -0.12],
+        [-3.25,  1.16], [-2.55,  1.16], [-1.85,  1.16],
+        [-2.90,  2.44], [-2.20,  2.44],
       ];
       const rightSeats = [
-        [0.95, -1.75, 'backpack'], [1.65, -1.75], [2.35, -1.75],
-        [0.95, -0.65], [1.65, -0.65, 'notebook'], [2.35, -0.65],
-        [0.95,  0.45, 'snack'], [1.65,  0.45], [2.35,  0.45],
-        [1.30,  1.55], [2.00,  1.55],
+        [0.95, -2.12, 'backpack'], [1.65, -2.12], [2.35, -2.12],
+        [0.95, -0.84], [1.65, -0.84, 'notebook'], [2.35, -0.84],
+        [0.95,  0.44, 'snack'], [1.65,  0.44], [2.35,  0.44],
+        [1.30,  1.72], [2.00,  1.72],
       ];
       for (const s of [...leftSeats, ...rightSeats]) {
         createMovable('desk', s[0], s[1], 0, { prop: s[2] || null });
-        createMovable('chair', s[0], s[1] + 0.37, 0);
+        createMovable('chair', s[0], s[1] + 0.39, 0);
       }
-      createMovable('desk', -1.05, -2.35, -Math.PI/2);
-      createMovable('chair', -0.66, -2.35, -Math.PI/2);
+      createMovable('desk', -1.05, -2.96, -Math.PI/2);
+      createMovable('chair', -0.66, -2.96, -Math.PI/2);
     } else if (preset === 'groups') {
-      const centers = [[-2.05, -0.15], [1.75, -0.15], [-2.05, 1.95], [1.75, 1.95]];
+      const centers = [[-2.05, -0.45], [1.75, -0.45], [-2.05, 2.15], [1.75, 2.15]];
       for (const [cx, cz] of centers) {
         const offsets = [
-          [-0.36, -0.25,  Math.PI/2, -0.73, -0.25,  Math.PI/2],
-          [-0.36,  0.25,  Math.PI/2, -0.73,  0.25,  Math.PI/2],
-          [ 0.36, -0.25, -Math.PI/2,  0.73, -0.25, -Math.PI/2],
-          [ 0.36,  0.25, -Math.PI/2,  0.73,  0.25, -Math.PI/2],
+          [-0.36, -0.25,  Math.PI/2, -0.75, -0.25,  Math.PI/2],
+          [-0.36,  0.25,  Math.PI/2, -0.75,  0.25,  Math.PI/2],
+          [ 0.36, -0.25, -Math.PI/2,  0.75, -0.25, -Math.PI/2],
+          [ 0.36,  0.25, -Math.PI/2,  0.75,  0.25, -Math.PI/2],
         ];
         for (const [dx, dz, da, cxo, czo, ca] of offsets) {
           createMovable('desk', cx + dx, cz + dz, da);
@@ -2012,13 +2217,13 @@
         }
       }
     } else if (preset === 'circle') {
-      const count = 16, rad = 2.35;
+      const count = 16, rad = 2.55;
       for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2;
-        const dx = Math.sin(a) * rad, dz = 0.55 + Math.cos(a) * (rad * 0.85);
+        const dx = Math.sin(a) * rad, dz = 0.55 + Math.cos(a) * (rad * 0.92);
         const face = Math.atan2(-dx, -(dz - 0.55));
         createMovable('desk', dx, dz, face);
-        createMovable('chair', dx - Math.sin(face)*0.38, dz - Math.cos(face)*0.38, face);
+        createMovable('chair', dx - Math.sin(face)*0.40, dz - Math.cos(face)*0.40, face);
       }
     }
   }
@@ -2026,31 +2231,31 @@
   // =========================================================================
   // 6b. Flush Wall-Attached Colored Rectangles & Baked Text System (ZERO Floating!)
   // =========================================================================
-  // Exact solid vertical wall planes only (excludes air, floor, ceiling, window glass & corridor sliding glass)
+  // Exact solid vertical wall planes only (8.8m x 9.1m; excludes air, floor, ceiling, window glass & corridor glass)
   const WALL_SURFACES = [
-    // Front Wall (-Z, facing +Z)
-    { id: 'front_board', name: '앞 칠판', axis: 'z', dir:  1, pos: -3.810, uMin: -2.65, uMax:  2.95, vMin: 1.04, vMax: 2.28, ry: 0 },
-    { id: 'front_top',   name: '앞 벽(상단)', axis: 'z', dir:  1, pos: -3.900, uMin: -4.32, uMax:  4.32, vMin: 2.34, vMax: 2.78, ry: 0 },
-    { id: 'front_left',  name: '앞 벽(좌측)', axis: 'z', dir:  1, pos: -3.900, uMin: -4.32, uMax: -2.73, vMin: 1.13, vMax: 2.78, ry: 0 },
-    { id: 'front_right', name: '앞 벽(우측)', axis: 'z', dir:  1, pos: -3.900, uMin:  3.03, uMax:  4.32, vMin: 1.13, vMax: 2.78, ry: 0 },
-    { id: 'front_low',   name: '앞 벽(하단)', axis: 'z', dir:  1, pos: -3.880, uMin: -4.32, uMax:  4.32, vMin: 0.12, vMax: 1.11, ry: 0 },
-    // Back Wall (+Z, facing -Z)
-    { id: 'back_board',  name: '뒤 칠판', axis: 'z', dir: -1, pos:  3.820, uMin: -2.30, uMax:  3.20, vMin: 1.12, vMax: 2.32, ry: Math.PI },
-    { id: 'back_top',    name: '뒤 벽(상단)', axis: 'z', dir: -1, pos:  3.900, uMin: -4.32, uMax:  4.32, vMin: 2.34, vMax: 2.78, ry: Math.PI },
-    { id: 'back_left',   name: '뒤 벽(좌측)', axis: 'z', dir: -1, pos:  3.900, uMin: -4.32, uMax: -2.34, vMin: 1.13, vMax: 2.78, ry: Math.PI },
-    { id: 'back_right',  name: '뒤 벽(우측)', axis: 'z', dir: -1, pos:  3.900, uMin:  3.24, uMax:  4.32, vMin: 1.13, vMax: 2.78, ry: Math.PI },
-    { id: 'back_low',    name: '뒤 벽(하단)', axis: 'z', dir: -1, pos:  3.880, uMin: -4.32, uMax:  4.32, vMin: 0.12, vMax: 1.11, ry: Math.PI },
+    // Front Wall (-Z = -4.55, facing +Z)
+    { id: 'front_board', name: '앞 칠판', axis: 'z', dir:  1, pos: -4.460, uMin: -2.65, uMax:  2.95, vMin: 1.04, vMax: 2.28, ry: 0 },
+    { id: 'front_top',   name: '앞 벽(상단)', axis: 'z', dir:  1, pos: -4.550, uMin: -4.32, uMax:  4.32, vMin: 2.34, vMax: 2.78, ry: 0 },
+    { id: 'front_left',  name: '앞 벽(좌측)', axis: 'z', dir:  1, pos: -4.550, uMin: -4.32, uMax: -2.73, vMin: 1.13, vMax: 2.78, ry: 0 },
+    { id: 'front_right', name: '앞 벽(우측)', axis: 'z', dir:  1, pos: -4.550, uMin:  3.03, uMax:  4.32, vMin: 1.13, vMax: 2.78, ry: 0 },
+    { id: 'front_low',   name: '앞 벽(하단)', axis: 'z', dir:  1, pos: -4.530, uMin: -4.32, uMax:  4.32, vMin: 0.12, vMax: 1.11, ry: 0 },
+    // Back Wall (+Z = +4.55, facing -Z)
+    { id: 'back_board',  name: '뒤 칠판', axis: 'z', dir: -1, pos:  4.470, uMin: -2.30, uMax:  3.20, vMin: 1.12, vMax: 2.32, ry: Math.PI },
+    { id: 'back_top',    name: '뒤 벽(상단)', axis: 'z', dir: -1, pos:  4.550, uMin: -4.32, uMax:  4.32, vMin: 2.34, vMax: 2.78, ry: Math.PI },
+    { id: 'back_left',   name: '뒤 벽(좌측)', axis: 'z', dir: -1, pos:  4.550, uMin: -4.32, uMax: -2.34, vMin: 1.13, vMax: 2.78, ry: Math.PI },
+    { id: 'back_right',  name: '뒤 벽(우측)', axis: 'z', dir: -1, pos:  4.550, uMin:  3.24, uMax:  4.32, vMin: 1.13, vMax: 2.78, ry: Math.PI },
+    { id: 'back_low',    name: '뒤 벽(하단)', axis: 'z', dir: -1, pos:  4.530, uMin: -4.32, uMax:  4.32, vMin: 0.12, vMax: 1.11, ry: Math.PI },
     // Left Window Wall (-X, facing +X — solid wall & pillars ONLY, NEVER window glass!)
-    { id: 'left_low',    name: '창가 하단 벽', axis: 'x', dir:  1, pos: -4.400, uMin: -3.82, uMax:  3.82, vMin: 0.12, vMax: 0.93, ry: Math.PI / 2 },
+    { id: 'left_low',    name: '창가 하단 벽', axis: 'x', dir:  1, pos: -4.400, uMin: -4.46, uMax:  4.46, vMin: 0.12, vMax: 0.93, ry: Math.PI / 2 },
     { id: 'left_mid',    name: '창가 중앙 기둥', axis: 'x', dir:  1, pos: -4.350, uMin: -0.19, uMax:  0.29, vMin: 0.98, vMax: 2.76, ry: Math.PI / 2 },
-    { id: 'left_front',  name: '창가 앞 기둥', axis: 'x', dir:  1, pos: -4.370, uMin: -3.85, uMax: -3.20, vMin: 0.98, vMax: 2.76, ry: Math.PI / 2 },
-    { id: 'left_back',   name: '창가 뒤 기둥', axis: 'x', dir:  1, pos: -4.370, uMin:  3.20, uMax:  3.85, vMin: 0.98, vMax: 2.76, ry: Math.PI / 2 },
-    { id: 'left_top',    name: '창가 상단 벽', axis: 'x', dir:  1, pos: -4.400, uMin: -3.85, uMax:  3.85, vMin: 2.60, vMax: 2.82, ry: Math.PI / 2 },
+    { id: 'left_front',  name: '창가 앞 기둥', axis: 'x', dir:  1, pos: -4.370, uMin: -4.48, uMax: -3.79, vMin: 0.98, vMax: 2.76, ry: Math.PI / 2 },
+    { id: 'left_back',   name: '창가 뒤 기둥', axis: 'x', dir:  1, pos: -4.370, uMin:  3.79, uMax:  4.48, vMin: 0.98, vMax: 2.76, ry: Math.PI / 2 },
+    { id: 'left_top',    name: '창가 상단 벽', axis: 'x', dir:  1, pos: -4.400, uMin: -4.48, uMax:  4.48, vMin: 2.60, vMax: 2.82, ry: Math.PI / 2 },
     // Right Corridor Wall (+X, facing -X — solid pillars & header ONLY, NEVER glass doors!)
-    { id: 'right_front', name: '복도 앞 기둥', axis: 'x', dir: -1, pos:  4.400, uMin: -3.85, uMax: -3.21, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
-    { id: 'right_mid',   name: '복도 중앙 기둥', axis: 'x', dir: -1, pos:  4.340, uMin: -0.21, uMax:  0.25, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
-    { id: 'right_back',  name: '복도 뒤 기둥', axis: 'x', dir: -1, pos:  4.400, uMin:  3.21, uMax:  3.85, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
-    { id: 'right_top',   name: '복도 상단 벽', axis: 'x', dir: -1, pos:  4.400, uMin: -3.85, uMax:  3.85, vMin: 2.66, vMax: 2.82, ry: -Math.PI / 2 },
+    { id: 'right_front', name: '복도 앞 기둥', axis: 'x', dir: -1, pos:  4.400, uMin: -4.48, uMax: -3.81, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
+    { id: 'right_mid',   name: '복도 중앙 기둥', axis: 'x', dir: -1, pos:  4.340, uMin: -0.22, uMax:  0.26, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
+    { id: 'right_back',  name: '복도 뒤 기둥', axis: 'x', dir: -1, pos:  4.400, uMin:  3.81, uMax:  4.48, vMin: 0.12, vMax: 2.76, ry: -Math.PI / 2 },
+    { id: 'right_top',   name: '복도 상단 벽', axis: 'x', dir: -1, pos:  4.400, uMin: -4.48, uMax:  4.48, vMin: 2.66, vMax: 2.82, ry: -Math.PI / 2 },
   ];
 
   const wallItems = [];
@@ -2309,7 +2514,7 @@
     m.vTiltX += lz * scale;
   }
 
-  const player = { x: 0.25, y: 1.48, z: 2.95, yaw: 0.02, pitch: -0.09, radius: 0.30 };
+  const player = { x: 0.25, y: 1.48, z: 3.55, yaw: 0.02, pitch: -0.08, radius: 0.30 };
   let draggedObj = null, dragTarget = { x: 0, z: 0 };
 
   function stepPhysics(dt, shovePressed) {
@@ -2445,7 +2650,7 @@
 
   let mode = 'walk', lightsOn = true, fansOn = true, enableFX = true, currentMood = 'day', fanAngle = 0;
   let blindsOpen = 0.0, blindsTarget = 0.0;
-  const orbit = { yaw: 0.52, pitch: 0.68, dist: 8.8, tx: 0.0, ty: 0.65, tz: -0.1 };
+  const orbit = { yaw: 0.52, pitch: 0.68, dist: 9.8, tx: 0.0, ty: 0.65, tz: -0.1 };
   const keys = {};
   let hoveredObj = null, isPointerDown = false, pointerMoved = false, downPX = 0, downPY = 0, lastPX = 0, lastPY = 0;
 
@@ -2484,7 +2689,7 @@
 
   function updateLightVP() {
     const eff = getEffectiveLighting();
-    M4.ortho(lightProj, -6.8, 6.8, -6.0, 6.0, 0.5, 22.0);
+    M4.ortho(lightProj, -7.6, 7.6, -6.8, 6.8, 0.5, 24.0);
     M4.lookAt(lightView, eff.lightEye, [0.0, 0.3, 0.0], [0, 1, 0]);
     M4.multiply(lightVP, lightProj, lightView);
   }
@@ -2576,9 +2781,9 @@
     if (t < 0.1 || t > 20) return false;
     const hy = ray.origin[1] + ray.dir[1] * t;
     const hz = ray.origin[2] + ray.dir[2] * t;
-    // Hit window bays or green pull-cord handle
-    const inFrontBay = hz >= -3.19 && hz <= -0.20 && hy >= 1.00 && hy <= 2.62;
-    const inBackBay  = hz >=  0.30 && hz <=  3.19 && hy >= 1.00 && hy <= 2.62;
+    // Hit wider 4-pane window bays or green pull-cord handle
+    const inFrontBay = hz >= -3.77 && hz <= -0.20 && hy >= 1.00 && hy <= 2.62;
+    const inBackBay  = hz >=  0.30 && hz <=  3.77 && hy >= 1.00 && hy <= 2.62;
     const inCord     = hz >= -0.10 && hz <=  0.20 && hy >= 0.96 && hy <= 1.68;
     return inFrontBay || inBackBay || inCord;
   }
@@ -2916,12 +3121,12 @@
   document.querySelectorAll('.cam-btn').forEach(btn => {
     btn.onclick = () => {
       const c = btn.dataset.cam;
-      if (c === 'front') { setMode('walk'); player.x = 0.25; player.z = 2.95; player.yaw = 0.02; player.pitch = -0.09; }
-      else if (c === 'back') { setMode('walk'); player.x = 0.25; player.z = -2.30; player.yaw = Math.PI; player.pitch = -0.09; }
-      else if (c === 'window') { setMode('walk'); player.x = 2.45; player.z = 0.45; player.yaw = Math.PI/2; player.pitch = -0.02; }
-      else if (c === 'corridor') { setMode('walk'); player.x = -2.25; player.z = 0.35; player.yaw = -Math.PI/2; player.pitch = -0.06; }
-      else if (c === 'teacher') { setMode('walk'); player.x = -2.65; player.z = -2.95; player.yaw = Math.PI - 0.38; player.pitch = -0.10; }
-      else if (c === 'top') { setMode('orbit'); orbit.yaw = 0.52; orbit.pitch = 0.68; orbit.dist = 8.8; orbit.tx = 0.0; orbit.tz = -0.1; }
+      if (c === 'front') { setMode('walk'); player.x = 0.25; player.z = 3.55; player.yaw = 0.02; player.pitch = -0.08; }
+      else if (c === 'back') { setMode('walk'); player.x = 0.25; player.z = -2.90; player.yaw = Math.PI; player.pitch = -0.08; }
+      else if (c === 'window') { setMode('walk'); player.x = 2.65; player.z = 0.45; player.yaw = Math.PI/2; player.pitch = -0.02; }
+      else if (c === 'corridor') { setMode('walk'); player.x = -2.45; player.z = 0.35; player.yaw = -Math.PI/2; player.pitch = -0.06; }
+      else if (c === 'teacher') { setMode('walk'); player.x = -2.65; player.z = -3.60; player.yaw = Math.PI - 0.38; player.pitch = -0.09; }
+      else if (c === 'top') { setMode('orbit'); orbit.yaw = 0.52; orbit.pitch = 0.68; orbit.dist = 9.8; orbit.tx = 0.0; orbit.tz = -0.1; }
     };
   });
 
@@ -2961,8 +3166,8 @@
   }
 
   const BLIND_BAYS = [
-    { zc: -1.70, sz: 2.98 },
-    { zc:  1.75, sz: 2.90 }
+    { zc: -1.985, sz: 3.55 },
+    { zc:  2.035, sz: 3.45 }
   ];
 
   let lastTime = performance.now();
@@ -3066,12 +3271,12 @@
         } else if (m.type === 'teacherStool') {
           M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
           drawShadowMesh(teacherStoolMesh, modelMat);
-        } else if (m.type === 'printer') {
+        } else if (m.type === 'tabletCabinet') {
           M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-          drawShadowMesh(printerMesh, modelMat);
-        } else if (m.type === 'whiteStand') {
+          drawShadowMesh(tabletCabinetParts.body, modelMat);
+        } else if (m.type === 'airPurifier') {
           M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-          drawShadowMesh(whiteStandMesh, modelMat);
+          drawShadowMesh(airPurifierParts.body, modelMat);
         } else if (m.type === 'blueBoard') {
           M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
           drawShadowMesh(blueBoardMesh, modelMat);
@@ -3096,7 +3301,7 @@
     gl.clearColor(eff.skyCol[0]*0.5, eff.skyCol[1]*0.5, eff.skyCol[2]*0.5, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    const NEAR = 0.08, FAR = 38.0;
+    const NEAR = 0.08, FAR = 42.0;
     M4.perspective(projMat, (mode === 'walk' ? 60 : 48) * Math.PI / 180, canvas.width / Math.max(1, canvas.height), NEAR, FAR);
     const { eye, center } = getCameraVectors();
     M4.lookAt(viewMat, eye, center, [0, 1, 0]);
@@ -3123,9 +3328,9 @@
     gl.bindTexture(gl.TEXTURE_2D, shadowTex);
     gl.uniform1i(loc.uShadowMap, 1);
 
-    // Exterior Panoramic Blue Sky + Blazing Sun + Clouds + Treeline outside the left windows!
+    // Exterior Panoramic Blue Sky + Blazing Sun + Clouds + Treeline spanning full 9.1m window wall!
     const skyTex = currentMood === 'sunset' ? texSkySunset : (currentMood === 'evening' ? texSkyEvening : texSkyDay);
-    M4.fromTRS(modelMat, -7.8, 2.55, 0, 0, 0.08, 6.4, 15.2);
+    M4.fromTRS(modelMat, -7.8, 2.55, 0, 0, 0.08, 6.4, 17.6);
     drawMainMesh(unitBox, modelMat, { tex: skyTex, emissive: 2, mat: [1, 0, 0, 0] });
 
     M4.identity(modelMat);
@@ -3235,12 +3440,16 @@
       } else if (m.type === 'blueBoard') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
         drawMainMesh(blueBoardMesh, modelMat, { highlight: hl, mat: [0.34, 0.05, 0.75, 0.35] });
-      } else if (m.type === 'printer') {
+      } else if (m.type === 'tabletCabinet') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-        drawMainMesh(printerMesh, modelMat, { highlight: hl, mat: [0.32, 0.10, 0.8, 0.42] });
-      } else if (m.type === 'whiteStand') {
+        drawMainMesh(tabletCabinetParts.body, modelMat, { highlight: hl, mat: [0.36, 0.25, 0.8, 0.42] });
+        drawMainMesh(tabletCabinetParts.front, modelMat, { tex: texTabletCabinet, highlight: hl, mat: [0.24, 0.12, 0.8, 0.55], bump: 0.06 });
+        drawMainMesh(tabletCabinetParts.metal, modelMat, { highlight: hl, mat: [0.24, 0.75, 0.8, 0.75] });
+      } else if (m.type === 'airPurifier') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-        drawMainMesh(whiteStandMesh, modelMat, { highlight: hl, mat: [0.32, 0.05, 0.8, 0.40] });
+        drawMainMesh(airPurifierParts.body, modelMat, { highlight: hl, mat: [0.28, 0.04, 0.8, 0.44] });
+        drawMainMesh(airPurifierParts.front, modelMat, { tex: texAirPurifier, highlight: hl, mat: [0.30, 0.02, 0.8, 0.38], bump: 0.08 });
+        drawMainMesh(airPurifierParts.vents, modelMat, { highlight: hl, mat: [0.36, 0.18, 0.8, 0.30] });
       } else if (m.type === 'bookshelf') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
         drawMainMesh(bookshelfMesh, modelMat, { highlight: hl, mat: [0.64, 0.0, 0.85, 0.18] });
@@ -3291,7 +3500,7 @@
     gl.bindVertexArray(emptyVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    if (isSoftGPU) setTimeout(() => requestAnimationFrame(frame), 40);
+    if (isSoftGPU) setTimeout(() => requestAnimationFrame(frame), 90);
     else requestAnimationFrame(frame);
   }
 
