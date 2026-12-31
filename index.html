@@ -31,6 +31,14 @@
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased relative overflow-hidden">
   <canvas id="glCanvas"></canvas>
 
+  <!-- 3D-Projected Clickable "블라인드 열기" Labels on Closed Blinds -->
+  <button id="blindLabel0" type="button" style="display:none;" class="fixed left-0 top-0 z-[15] -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-900/75 hover:bg-sky-600/90 text-white border border-white/45 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.38)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-[background-color,transform,opacity] duration-200 hover:scale-105 active:scale-95">
+    <span>🪟</span><span>블라인드 열기</span>
+  </button>
+  <button id="blindLabel1" type="button" style="display:none;" class="fixed left-0 top-0 z-[15] -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-900/75 hover:bg-sky-600/90 text-white border border-white/45 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.38)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-[background-color,transform,opacity] duration-200 hover:scale-105 active:scale-95">
+    <span>🪟</span><span>블라인드 열기</span>
+  </button>
+
   <!-- Top HUD -->
   <div class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
     <div class="pointer-events-auto flex items-center gap-2 bg-[var(--card)]/85 backdrop-blur-md border border-[var(--border)] rounded-xl px-3 py-2 shadow-lg">
@@ -753,8 +761,16 @@
   };
   const emptyVAO = gl.createVertexArray();
 
-  // Shadow Map FBO (2048x2048 HD, cached until furniture moves or sun angle changes!)
-  const SHADOW_SIZE = 2048;
+  const isSoftGPU = (() => {
+    try {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+      return /SwiftShader|llvmpipe|Software|Google/i.test(r);
+    } catch (_) { return false; }
+  })();
+
+  // Shadow Map FBO (2048x2048 HD on real GPUs, 1024 on software rasterizer; cached until changes!)
+  const SHADOW_SIZE = isSoftGPU ? 1024 : 2048;
   let shadowDirty = true;
   const shadowTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -799,15 +815,8 @@
   }
 
   // =========================================================================
-  // 3. Real Photo Texture Loader + Procedural Canvas Textures
+  // 3. Real Photo Texture Loader + Ultra-HD Procedural/Hybrid Canvas Textures
   // =========================================================================
-  const isSoftGPU = (() => {
-    try {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      const r = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
-      return /SwiftShader|llvmpipe|Software|Google/i.test(r);
-    } catch (_) { return false; }
-  })();
   const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic');
   const maxAniso = (anisoExt && !isSoftGPU) ? Math.min(16, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
 
@@ -849,11 +858,620 @@
     return tex;
   }
 
+  // Ultra-HD 3072x768 Hybrid Front Chalkboard (razor-sharp vector structure + real class photo poster!)
+  const texFrontBoard = (() => {
+    const W = 3072, H = 768;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const tex = gl.createTexture();
+
+    function drawSlateGrain(x0, y0, w, h, seed, density) {
+      for (let i = 0; i < density; i++) {
+        const rx = ((i * 2654435761 + seed) >>> 0) % Math.max(1, w | 0);
+        const ry = ((i * 2246822519 + seed * 3) >>> 0) % Math.max(1, h | 0);
+        ctx.fillStyle = (i & 1) ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.045)';
+        ctx.fillRect(x0 + rx, y0 + ry, 2, 2);
+      }
+      // Subtle soft chalk-eraser clouding
+      for (let k = 0; k < 5; k++) {
+        const cx = x0 + w * (0.15 + 0.18 * k);
+        const cy = y0 + h * (0.25 + ((k * 37 + seed) % 50) / 100);
+        const r = Math.min(w, h) * 0.42;
+        const g = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+        g.addColorStop(0, 'rgba(225,244,234,0.038)');
+        g.addColorStop(1, 'rgba(225,244,234,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x0, y0, w, h);
+      }
+    }
+
+    function drawNoticeSheet(x, y, w, h, rot, title, lines, accent = '#3b82f6', magCol = '#ef4444') {
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.rotate(rot);
+      ctx.shadowColor = 'rgba(0,0,0,0.34)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = 3;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+      // Header bar
+      ctx.fillStyle = accent;
+      ctx.fillRect(-w / 2 + 10, -h / 2 + 12, w - 20, Math.max(14, h * 0.12));
+      if (title) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.max(11, Math.round(h * 0.085))}px "Noto Sans KR", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(title, 0, -h / 2 + 12 + Math.max(14, h * 0.12) / 2);
+      }
+      // Crisp text lines
+      const startY = -h / 2 + 18 + Math.max(14, h * 0.12);
+      const step = (h - (startY + h / 2) - 16) / Math.max(1, lines);
+      for (let i = 0; i < lines; i++) {
+        ctx.fillStyle = i % 3 === 0 ? '#475569' : '#94a3b8';
+        const lw = (w - 26) * (0.68 + ((i * 29) % 30) / 100);
+        ctx.fillRect(-w / 2 + 13, startY + i * step, lw, Math.max(3, step * 0.34));
+      }
+      // Top round magnet
+      ctx.beginPath();
+      ctx.arc(0, -h / 2 + 8, 7, 0, Math.PI * 2);
+      ctx.fillStyle = magCol;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function renderFrontBoard(photoImg) {
+      // 1. Base 3-panel chalkboard surfaces (Left dark green, Center deep slate green, Right emerald green)
+      const leftEnd = Math.round(W * 0.218);
+      const midStart = Math.round(W * 0.232);
+      const midEnd = Math.round(W * 0.818);
+      const rightStart = Math.round(W * 0.830);
+
+      // Left green panel (clean continuous matte slate green, no flat mask patch!)
+      const gLeft = ctx.createLinearGradient(0, 0, 0, H);
+      gLeft.addColorStop(0, '#194938'); gLeft.addColorStop(0.5, '#1d5340'); gLeft.addColorStop(1, '#164233');
+      ctx.fillStyle = gLeft;
+      ctx.fillRect(0, 0, leftEnd, H);
+      drawSlateGrain(0, 0, leftEnd, H, 17, 2600);
+
+      // Center main chalkboard surround
+      const gMid = ctx.createLinearGradient(midStart, 0, midStart, H);
+      gMid.addColorStop(0, '#193b33'); gMid.addColorStop(0.5, '#1e463c'); gMid.addColorStop(1, '#15342c');
+      ctx.fillStyle = gMid;
+      ctx.fillRect(midStart, 0, midEnd - midStart, H);
+      drawSlateGrain(midStart, 0, midEnd - midStart, H, 53, 3200);
+
+      // Right emerald green panel (clean continuous matte green, no flat mask patch!)
+      const gRight = ctx.createLinearGradient(rightStart, 0, rightStart, H);
+      gRight.addColorStop(0, '#1c6d4d'); gRight.addColorStop(0.5, '#207a57'); gRight.addColorStop(1, '#196245');
+      ctx.fillStyle = gRight;
+      ctx.fillRect(rightStart, 0, W - rightStart, H);
+      drawSlateGrain(rightStart, 0, W - rightStart, H, 91, 2400);
+
+      // Vertical panel divider mullions (dark walnut / charcoal aluminum)
+      for (const [mx, mw] of [[leftEnd, midStart - leftEnd], [midEnd, rightStart - midEnd]]) {
+        const gm = ctx.createLinearGradient(mx, 0, mx + mw, 0);
+        gm.addColorStop(0, '#2a1f18'); gm.addColorStop(0.35, '#4b3628'); gm.addColorStop(0.7, '#34251c'); gm.addColorStop(1, '#1c1510');
+        ctx.fillStyle = gm;
+        ctx.fillRect(mx, 0, mw, H);
+      }
+
+      // 2. Left panel authentic pinned notices & class posters
+      drawNoticeSheet(W * 0.032, H * 0.56, 138, 178, -0.07, '학급 규칙', 7, '#2563eb', '#f59e0b');
+      drawNoticeSheet(W * 0.082, H * 0.60, 146, 126, -0.34, '안전 수칙', 5, '#10b981', '#ef4444');
+      drawNoticeSheet(W * 0.130, H * 0.50, 118, 186, 0.02, '급식표', 8, '#f97316', '#3b82f6');
+      drawNoticeSheet(W * 0.172, H * 0.52, 124, 194, 0.015, '가정통신문', 8, '#6366f1', '#ec4899');
+      drawNoticeSheet(W * 0.080, H * 0.78, 120, 140, 0.02, '청소 구역', 5, '#0ea5e9', '#22c55e');
+      drawNoticeSheet(W * 0.125, H * 0.78, 126, 140, -0.01, '1인 1역', 5, '#8b5cf6', '#eab308');
+
+      // 3. Center dark-green top strip & left margin notices
+      // Small top info tags & colorful bunting flags
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(W * 0.246, H * 0.06, 76, 36);
+      ctx.fillRect(W * 0.275, H * 0.055, 84, 30);
+      ctx.fillRect(W * 0.312, H * 0.075, 190, 26);
+      ctx.fillStyle = '#334155';
+      ctx.font = '700 17px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('바른 자세 · 고운 말', W * 0.312 + 95, H * 0.075 + 13);
+
+      // Colorful small triangular flags along top center
+      const flagColors = ['#ef4444', '#f59e0b', '#eab308', '#38bdf8', '#22c55e'];
+      for (let i = 0; i < 5; i++) {
+        const fx = W * 0.485 + i * 32;
+        ctx.fillStyle = flagColors[i];
+        ctx.beginPath();
+        ctx.moveTo(fx, H * 0.055);
+        ctx.lineTo(fx + 26, H * 0.055);
+        ctx.lineTo(fx + 13, H * 0.125);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Left margin A4 notices & warm schedule table
+      drawNoticeSheet(W * 0.268, H * 0.14, 110, 165, -0.04, '주간학습', 7, '#0f766e', '#ef4444');
+      drawNoticeSheet(W * 0.260, H * 0.40, 118, 178, 0.06, '알림장', 7, '#2563eb', '#f59e0b');
+      drawNoticeSheet(W * 0.240, H * 0.70, 162, 180, 0.0, '시간표', 6, '#e11d48', '#38bdf8');
+
+      // 4. Center Wide Bright-White Magnetic Porcelain Whiteboard + Brushed Silver Frame
+      const wbX = Math.round(W * 0.312), wbY = Math.round(H * 0.138);
+      const wbW = Math.round(W * 0.406), wbH = Math.round(H * 0.768);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      // Silver aluminum trim border
+      const wbFrameG = ctx.createLinearGradient(wbX, wbY, wbX, wbY + wbH);
+      wbFrameG.addColorStop(0, '#d8dfe6'); wbFrameG.addColorStop(0.5, '#b8c3ce'); wbFrameG.addColorStop(1, '#9aa6b2');
+      ctx.fillStyle = wbFrameG;
+      ctx.fillRect(wbX - 10, wbY - 10, wbW + 20, wbH + 20);
+      ctx.restore();
+
+      // Matte bright-white porcelain dry-erase surface
+      const wbSurfG = ctx.createLinearGradient(wbX, wbY, wbX, wbY + wbH);
+      wbSurfG.addColorStop(0, '#f5f7fa'); wbSurfG.addColorStop(0.5, '#eef2f6'); wbSurfG.addColorStop(1, '#e6ebf1');
+      ctx.fillStyle = wbSurfG;
+      ctx.fillRect(wbX, wbY, wbW, wbH);
+      // Subtle center vertical whiteboard seam
+      ctx.fillStyle = 'rgba(148,163,184,0.22)';
+      ctx.fillRect(wbX + wbW * 0.50, wbY + 6, 2, wbH - 12);
+
+      // 4a. Razor-sharp Analog Round Classroom Clock (top-left of whiteboard)
+      const clkX = wbX + wbW * 0.058, clkY = wbY + wbH * 0.155, clkR = 50;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+      ctx.beginPath(); ctx.arc(clkX, clkY, clkR, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(clkX, clkY, clkR, 0, Math.PI * 2);
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(clkX, clkY, clkR - 4, 0, Math.PI * 2);
+      ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.5; ctx.stroke();
+      for (let t = 0; t < 12; t++) {
+        const a = (t / 12) * Math.PI * 2 - Math.PI / 2;
+        const rIn = (t % 3 === 0) ? clkR - 14 : clkR - 10;
+        ctx.beginPath();
+        ctx.moveTo(clkX + Math.cos(a) * rIn, clkY + Math.sin(a) * rIn);
+        ctx.lineTo(clkX + Math.cos(a) * (clkR - 5), clkY + Math.sin(a) * (clkR - 5));
+        ctx.strokeStyle = (t % 3 === 0) ? '#1e293b' : '#64748b';
+        ctx.lineWidth = (t % 3 === 0) ? 2.8 : 1.6;
+        ctx.stroke();
+      }
+      // Clock hands (12:20 matching classroom photo!)
+      ctx.strokeStyle = '#0f172a'; ctx.lineCap = 'round';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(clkX, clkY); ctx.lineTo(clkX + 5, clkY - 24); ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(clkX, clkY); ctx.lineTo(clkX + 27, clkY + 16); ctx.stroke();
+      ctx.beginPath(); ctx.arc(clkX, clkY, 4, 0, Math.PI * 2); ctx.fillStyle = '#0f172a'; ctx.fill();
+
+      // 4b. Pastel round magnets & pinned student memo cards (left side of whiteboard)
+      const magColors = ['#fde68a', '#bae6fd', '#bbf7d0', '#fbcfe8'];
+      for (let i = 0; i < 4; i++) {
+        const mx = wbX + 38, my = wbY + 195 + i * 74;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.16)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+        ctx.beginPath(); ctx.arc(mx, my, 22, 0, Math.PI * 2);
+        ctx.fillStyle = magColors[i]; ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(100,116,139,0.35)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#334155'; ctx.font = '700 13px "Noto Sans KR", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(['1모둠','2모둠','3모둠','4모둠'][i], mx, my);
+      }
+      const memoCards = [
+        [wbX + 108, wbY + 235, 74, 86, -0.14],
+        [wbX + 186, wbY + 260, 68, 80,  0.08],
+        [wbX + 258, wbY + 245, 70, 82, -0.10],
+        [wbX + 126, wbY + 345, 76, 86,  0.05],
+        [wbX + 216, wbY + 358, 74, 84, -0.06],
+      ];
+      for (let i = 0; i < memoCards.length; i++) {
+        const [mx, my, mw, mh, rot] = memoCards[i];
+        ctx.save();
+        ctx.translate(mx + mw/2, my + mh/2); ctx.rotate(rot);
+        ctx.shadowColor = 'rgba(0,0,0,0.15)'; ctx.shadowBlur = 7; ctx.shadowOffsetY = 3;
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(-mw/2, -mh/2, mw, mh);
+        ctx.shadowColor = 'transparent';
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5; ctx.strokeRect(-mw/2, -mh/2, mw, mh);
+        ctx.fillStyle = '#94a3b8';
+        for (let l = 0; l < 4; l++) ctx.fillRect(-mw/2 + 10, -mh/2 + 22 + l * 13, mw - 24 - (l % 2) * 10, 4);
+        ctx.beginPath(); ctx.arc(0, -mh/2 + 9, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = ['#ef4444','#3b82f6','#10b981','#f59e0b','#8b5cf6'][i]; ctx.fill();
+        ctx.restore();
+      }
+
+      // 4c. Center-left clean dry-erase learning banner ("오늘의 배움")
+      const bnX = wbX + 235, bnY = wbY + 122, bnW = 355, bnH = 148;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.12)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+      ctx.fillStyle = '#fafbfc'; ctx.fillRect(bnX, bnY, bnW, bnH);
+      ctx.restore();
+      ctx.strokeStyle = '#d4dce6'; ctx.lineWidth = 2; ctx.strokeRect(bnX, bnY, bnW, bnH);
+      // Two triangular magnets holding banner
+      ctx.fillStyle = '#1f4e43';
+      ctx.beginPath(); ctx.moveTo(bnX + 68, bnY - 12); ctx.lineTo(bnX + 54, bnY + 12); ctx.lineTo(bnX + 82, bnY + 12); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#c81e1e';
+      ctx.beginPath(); ctx.moveTo(bnX + bnW - 62, bnY - 12); ctx.lineTo(bnX + bnW - 76, bnY + 12); ctx.lineTo(bnX + bnW - 48, bnY + 12); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#334155'; ctx.font = '700 22px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('오늘의 배움 · 알림', bnX + bnW / 2, bnY + 46);
+      ctx.fillStyle = '#64748b'; ctx.font = '500 17px "Noto Sans KR", sans-serif';
+      ctx.fillText('1. 국어 — 마음을 나누는 글쓰기', bnX + bnW / 2, bnY + 86);
+      ctx.fillText('2. 수학 — 다각형의 넓이 구하기', bnX + bnW / 2, bnY + 118);
+
+      // 4d. Iconic "4학년 1반" Class Poster (compositing real class photo + razor-sharp 4K title!)
+      const pX = wbX + wbW * 0.515, pY = wbY + wbH * 0.055;
+      const pW = wbW * 0.460, pH = wbH * 0.895;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(pX - 10, pY - 10, pW + 20, pH + 20);
+      ctx.restore();
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2.5;
+      ctx.strokeRect(pX - 10, pY - 10, pW + 20, pH + 20);
+
+      if (photoImg && photoImg.naturalWidth > 0) {
+        // Composite real botanical holiday border + real class group photo from frontBoard
+        ctx.save();
+        ctx.beginPath(); ctx.rect(pX, pY, pW, pH); ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        const iw = photoImg.naturalWidth, ih = photoImg.naturalHeight;
+        ctx.filter = 'contrast(1.08) saturate(1.12)';
+        ctx.drawImage(photoImg, iw * 0.523, ih * 0.225, iw * 0.183, ih * 0.660, pX, pY, pW, pH);
+        ctx.filter = 'none';
+        ctx.restore();
+        // Clean soft cream vignette right over the blurry text area so crisp 4K title pops cleanly!
+        const cx = pX + pW * 0.50, cy = pY + pH * 0.45;
+        const rg = ctx.createRadialGradient(cx, cy, pW * 0.08, cx, cy, pW * 0.36);
+        rg.addColorStop(0, 'rgba(241,236,229,0.97)');
+        rg.addColorStop(0.72, 'rgba(241,236,229,0.90)');
+        rg.addColorStop(1, 'rgba(241,236,229,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(pX + pW * 0.14, pY + pH * 0.22, pW * 0.72, pH * 0.44);
+      } else {
+        // Immediate clean fallback while photo loads
+        ctx.fillStyle = '#efeae2';
+        ctx.fillRect(pX, pY, pW, pH);
+      }
+      // Razor-sharp 4K class poster typography
+      ctx.fillStyle = '#7c5d42';
+      ctx.font = '600 18px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('2026 우리 반의 소중한 추억', pX + pW * 0.50, pY + pH * 0.33);
+      ctx.fillStyle = '#1f2937';
+      ctx.font = '800 50px "Noto Sans KR", sans-serif';
+      ctx.fillText('4학년 1반', pX + pW * 0.50, pY + pH * 0.455);
+      ctx.fillStyle = '#4b5563';
+      ctx.font = '600 17px "Noto Sans KR", sans-serif';
+      ctx.fillText('함께 웃고 배우며 성장하는 행복한 우리 반', pX + pW * 0.50, pY + pH * 0.565);
+
+      // 5. Pastel Pink & Mint Monthly Calendar Chart (right of whiteboard inside center section)
+      const calX = Math.round(W * 0.724), calY = Math.round(H * 0.135);
+      const calW = Math.round(W * 0.062), calH = Math.round(H * 0.435);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.28)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4;
+      const calG = ctx.createLinearGradient(calX, calY, calX, calY + calH);
+      calG.addColorStop(0, '#fbcfe8'); calG.addColorStop(0.74, '#fce7f3'); calG.addColorStop(0.75, '#a5f3fc'); calG.addColorStop(1, '#67e8f9');
+      ctx.fillStyle = calG;
+      ctx.fillRect(calX, calY, calW, calH);
+      ctx.restore();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.strokeRect(calX, calY, calW, calH);
+      // Calendar header pill
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(calX + 18, calY + 14, calW - 36, 36, 18); ctx.fill();
+      ctx.fillStyle = '#be185d'; ctx.font = '800 20px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('12월 학사일정', calX + calW / 2, calY + 32);
+      // Crisp 7x5 date grid
+      const cellW = (calW - 22) / 7, cellH = 36;
+      for (let r = 0; r < 5; r++) {
+        for (let col = 0; col < 7; col++) {
+          const day = r * 7 + col - 1;
+          const gx = calX + 11 + col * cellW, gy = calY + 62 + r * cellH;
+          ctx.fillStyle = 'rgba(255,255,255,0.68)';
+          ctx.fillRect(gx + 1.5, gy + 1.5, cellW - 3, cellH - 4);
+          if (day >= 1 && day <= 31) {
+            ctx.fillStyle = col === 0 ? '#dc2626' : (col === 6 ? '#2563eb' : '#334155');
+            ctx.font = '700 13px sans-serif';
+            ctx.fillText(String(day), gx + cellW / 2, gy + cellH / 2);
+          }
+        }
+      }
+      ctx.fillStyle = '#0e7490'; ctx.font = '700 15px "Noto Sans KR", sans-serif';
+      ctx.fillText('겨울방학식 · 학예회', calX + calW / 2, calY + calH - 36);
+
+      // Notices below calendar
+      drawNoticeSheet(calX + 4, H * 0.59, calW - 8, 138, 0.0, '학급 안내', 5, '#0284c7', '#ef4444');
+      drawNoticeSheet(calX + 4, H * 0.79, calW - 8, 135, 0.0, '도서 대출', 4, '#ea580c', '#22c55e');
+
+      // 6. Right Emerald Panel: Crisp Holiday Santa Card + High-Resolution Pine Christmas Wreath!
+      const scX = Math.round(W * 0.858), scY = Math.round(H * 0.225);
+      const scW = Math.round(W * 0.072), scH = Math.round(H * 0.265);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.34)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(scX, scY, scW, scH);
+      ctx.restore();
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2.5; ctx.strokeRect(scX, scY, scW, scH);
+      // Left-half illustrated Santa
+      const sx = scX + scW * 0.28, sy = scY + scH * 0.54;
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.ellipse(sx, sy + 28, 36, 44, 0, 0, Math.PI * 2); ctx.fill(); // red coat
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(sx - 35, sy + 26, 70, 11); // belt
+      ctx.fillStyle = '#fbbf24'; ctx.fillRect(sx - 9, sy + 24, 18, 15); // buckle
+      ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(sx, sy - 16, 22, 0, Math.PI * 2); ctx.fill(); // face
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, sy + 4, 24, 0, Math.PI); ctx.fill(); // beard
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.moveTo(sx - 24, sy - 24); ctx.lineTo(sx + 24, sy - 24); ctx.lineTo(sx + 6, sy - 60); ctx.closePath(); ctx.fill(); // hat
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.roundRect(sx - 26, sy - 30, 52, 11, 5); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + 8, sy - 60, 8, 0, Math.PI * 2); ctx.fill();
+      // Right-half crisp holiday text
+      ctx.fillStyle = '#b91c1c'; ctx.font = '800 20px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Merry', scX + scW * 0.74, scY + scH * 0.30);
+      ctx.fillText('Christmas!', scX + scW * 0.74, scY + scH * 0.46);
+      ctx.fillStyle = '#15803d'; ctx.font = '700 15px "Noto Sans KR", sans-serif';
+      ctx.fillText('행복한 4-1', scX + scW * 0.74, scY + scH * 0.68);
+      ctx.fillStyle = '#64748b'; ctx.font = '600 13px "Noto Sans KR", sans-serif';
+      ctx.fillText('따뜻한 겨울', scX + scW * 0.74, scY + scH * 0.82);
+
+      // Lush 4K Pine & Red-Berry Christmas Wreath on far right
+      const wrX = Math.round(W * 0.962), wrY = Math.round(H * 0.365), wrR = 88;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 18; ctx.shadowOffsetX = 4; ctx.shadowOffsetY = 8;
+      ctx.beginPath(); ctx.arc(wrX, wrY, wrR, 0, Math.PI * 2);
+      ctx.lineWidth = 44; ctx.strokeStyle = '#143d26'; ctx.stroke();
+      ctx.restore();
+      // Hundreds of layered pine needles + snow-dusted tips
+      for (let i = 0; i < 220; i++) {
+        const ang = (i / 220) * Math.PI * 2;
+        const rOff = ((i * 37) % 34) - 17;
+        const bx = wrX + Math.cos(ang) * (wrR + rOff * 0.65);
+        const by = wrY + Math.sin(ang) * (wrR + rOff * 0.65);
+        const dir = ang + (((i * 19) % 100) / 100 - 0.5) * 1.4;
+        const len = 18 + (i % 14);
+        ctx.strokeStyle = i % 7 === 0 ? '#cbd5e1' : (i % 3 === 0 ? '#2f6f46' : (i % 2 === 0 ? '#1d5232' : '#3f8454'));
+        ctx.lineWidth = i % 7 === 0 ? 2.2 : 3.2;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(dir) * len, by + Math.sin(dir) * len);
+        ctx.stroke();
+      }
+      // Festive red berries, gold/silver ornaments & pinecones
+      for (let i = 0; i < 28; i++) {
+        const ang = (i / 28) * Math.PI * 2 + 0.12;
+        const rr = wrR + ((i % 3) - 1) * 11;
+        const ox = wrX + Math.cos(ang) * rr, oy = wrY + Math.sin(ang) * rr;
+        const rad = i % 4 === 0 ? 10 : 6.5;
+        ctx.beginPath(); ctx.arc(ox, oy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = i % 4 === 0 ? (i % 8 === 0 ? '#dc2626' : '#eab308') : (i % 3 === 0 ? '#e2e8f0' : '#ef4444');
+        ctx.fill();
+        ctx.beginPath(); ctx.arc(ox - rad * 0.3, oy - rad * 0.3, rad * 0.28, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+      }
+      // Red ribbon bow at top of wreath
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath(); ctx.ellipse(wrX - 18, wrY - wrR - 4, 20, 11, -0.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(wrX + 18, wrY - wrR - 4, 20, 11,  0.35, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(wrX, wrY - wrR - 2, 9, 0, Math.PI * 2); ctx.fillStyle = '#dc2626'; ctx.fill();
+
+      // 7. Top & bottom subtle walnut rail shadow vignette (seamless blend into 3D outer frame)
+      const topSh = ctx.createLinearGradient(0, 0, 0, 26);
+      topSh.addColorStop(0, 'rgba(18,12,8,0.68)'); topSh.addColorStop(1, 'rgba(18,12,8,0)');
+      ctx.fillStyle = topSh; ctx.fillRect(0, 0, W, 26);
+      const botSh = ctx.createLinearGradient(0, H - 22, 0, H);
+      botSh.addColorStop(0, 'rgba(18,12,8,0)'); botSh.addColorStop(1, 'rgba(18,12,8,0.62)');
+      ctx.fillStyle = botSh; ctx.fillRect(0, H - 22, W, 22);
+
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    }
+
+    renderFrontBoard(null);
+    if (PHOTO_TEXTURES.frontBoard) {
+      const img = new Image();
+      img.onload = () => renderFrontBoard(img);
+      img.src = PHOTO_TEXTURES.frontBoard;
+    }
+    return tex;
+  })();
+
+  // Ultra-HD 2560x640 Rear Chalkboard (crisp anodized silver aluminum frame + fine porcelain slate!)
+  const texBackBoard = makeCanvasTex(2560, 640, (ctx, w, h) => {
+    const f = 22; // crisp aluminum frame width
+    // Brushed silver aluminum outer frame
+    const gTop = ctx.createLinearGradient(0, 0, 0, f);
+    gTop.addColorStop(0, '#eef1f4'); gTop.addColorStop(0.45, '#c2c9d1'); gTop.addColorStop(0.85, '#8e98a3'); gTop.addColorStop(1, '#58626c');
+    ctx.fillStyle = gTop; ctx.fillRect(0, 0, w, f);
+    const gBot = ctx.createLinearGradient(0, h - f, 0, h);
+    gBot.addColorStop(0, '#5a636d'); gBot.addColorStop(0.25, '#c5ccd4'); gBot.addColorStop(0.75, '#a2abb5'); gBot.addColorStop(1, '#6f7882');
+    ctx.fillStyle = gBot; ctx.fillRect(0, h - f, w, f);
+    const gL = ctx.createLinearGradient(0, 0, f, 0);
+    gL.addColorStop(0, '#e5e9ee'); gL.addColorStop(0.5, '#b6bec7'); gL.addColorStop(1, '#67707a');
+    ctx.fillStyle = gL; ctx.fillRect(0, 0, f, h);
+    const gR = ctx.createLinearGradient(w - f, 0, w, 0);
+    gR.addColorStop(0, '#67707a'); gR.addColorStop(0.5, '#bcc4cd'); gR.addColorStop(1, '#dfe4ea');
+    ctx.fillStyle = gR; ctx.fillRect(w - f, 0, f, h);
+    // 45-degree miter corner seams
+    ctx.strokeStyle = 'rgba(40,48,56,0.55)'; ctx.lineWidth = 2;
+    for (const [x1,y1,x2,y2] of [[0,0,f,f],[w,0,w-f,f],[0,h,f,h-f],[w,h,w-f,h-f]]) {
+      ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+    }
+
+    // Matte porcelain-enamel dark-green rear chalkboard surface
+    const gBoard = ctx.createLinearGradient(0, f, 0, h - f);
+    gBoard.addColorStop(0, '#1a684b'); gBoard.addColorStop(0.45, '#1f7756'); gBoard.addColorStop(1, '#186246');
+    ctx.fillStyle = gBoard;
+    ctx.fillRect(f, f, w - f * 2, h - f * 2);
+
+    // Subtle organic chalk-eraser sheen clouds (very refined, never blotchy)
+    for (let i = 0; i < 8; i++) {
+      const cx = f + (w - f * 2) * (0.09 + i * 0.118);
+      const cy = f + (h - f * 2) * (0.36 + ((i * 29) % 30) / 100);
+      const r = 210 + (i % 3) * 45;
+      const cg = ctx.createRadialGradient(cx, cy, 12, cx, cy, r);
+      cg.addColorStop(0, 'rgba(220,245,232,0.042)');
+      cg.addColorStop(1, 'rgba(220,245,232,0)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(f, f, w - f * 2, h - f * 2);
+    }
+
+    // Ultra-fine porcelain ceramic micro-grain
+    for (let i = 0; i < 14000; i++) {
+      const rx = f + (((i * 2654435761) >>> 0) % (w - f * 2));
+      const ry = f + (((i * 2246822519) >>> 0) % (h - f * 2));
+      ctx.fillStyle = (i & 1) ? 'rgba(255,255,255,0.026)' : 'rgba(0,0,0,0.036)';
+      ctx.fillRect(rx, ry, 2, 2);
+    }
+
+    // Crisp inner rubber gasket shadow recessed inside the silver frame
+    ctx.strokeStyle = 'rgba(10,34,24,0.68)'; ctx.lineWidth = 5;
+    ctx.strokeRect(f + 2.5, f + 2.5, w - f * 2 - 5, h - f * 2 - 5);
+    const innerTop = ctx.createLinearGradient(0, f, 0, f + 26);
+    innerTop.addColorStop(0, 'rgba(8,26,18,0.34)'); innerTop.addColorStop(1, 'rgba(8,26,18,0)');
+    ctx.fillStyle = innerTop; ctx.fillRect(f, f, w - f * 2, 26);
+  }, false);
+
+  // Ultra-HD 3072x512 Checkered Sky-Blue & White Student Lockers (7 birch-framed 2x2 modules = 28 lockers!)
+  const texLockers = makeCanvasTex(3072, 512, (ctx, w, h) => {
+    const modules = 7;
+    const modW = w / modules; // ~438.86px per 2x2 birch-framed cabinet
+    const woodTop = 16, woodBot = 24, woodSide = 12;
+
+    // Warm light-birch wood carcass base
+    const woodG = ctx.createLinearGradient(0, 0, 0, h);
+    woodG.addColorStop(0, '#e3d1b7'); woodG.addColorStop(0.5, '#d9c4a6'); woodG.addColorStop(1, '#c8b08f');
+    ctx.fillStyle = woodG;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle birch wood-grain streaks across carcass frame
+    for (let i = 0; i < 650; i++) {
+      const gx = ((i * 1973) % w);
+      const gy = ((i * 541) % h);
+      ctx.fillStyle = (i & 1) ? 'rgba(155,120,82,0.10)' : 'rgba(255,248,236,0.12)';
+      ctx.fillRect(gx, gy, 34, 2);
+    }
+
+    let num = 1;
+    for (let m = 0; m < modules; m++) {
+      const mx = m * modW;
+      // Crisp inter-module vertical shadow seam
+      if (m > 0) {
+        ctx.fillStyle = 'rgba(72,56,40,0.68)';
+        ctx.fillRect(mx - 2, 0, 4, h);
+        ctx.fillStyle = 'rgba(255,250,240,0.35)';
+        ctx.fillRect(mx + 2, 0, 2, h);
+      }
+
+      const innerX = mx + woodSide;
+      const innerY = woodTop;
+      const innerW = modW - woodSide * 2;
+      const innerH = h - woodTop - woodBot;
+      const gap = 5;
+      const doorW = (innerW - gap) / 2;
+      const doorH = (innerH - gap) / 2;
+
+      // Dark recessed cabinet interior behind door gaps
+      ctx.fillStyle = '#5c6672';
+      ctx.fillRect(innerX - 2, innerY - 2, innerW + 4, innerH + 4);
+
+      for (let col = 0; col < 2; col++) {
+        for (let row = 0; row < 2; row++) {
+          const dx = innerX + col * (doorW + gap);
+          const dy = innerY + row * (doorH + gap);
+          const isBlue = ((col + row) % 2 === 0);
+
+          // Crisp melamine door face with gentle vertical studio lighting gradient
+          const dg = ctx.createLinearGradient(dx, dy, dx, dy + doorH);
+          if (isBlue) {
+            dg.addColorStop(0, '#96bae8');
+            dg.addColorStop(0.5, '#86ace0');
+            dg.addColorStop(1, '#759bd2');
+          } else {
+            dg.addColorStop(0, '#f5f7fa');
+            dg.addColorStop(0.5, '#edf0f5');
+            dg.addColorStop(1, '#e1e6ed');
+          }
+          ctx.fillStyle = dg;
+          ctx.fillRect(dx, dy, doorW, doorH);
+
+          // Subtle top-left bevel highlight & bottom-right bevel shadow
+          ctx.fillStyle = 'rgba(255,255,255,0.48)';
+          ctx.fillRect(dx, dy, doorW, 2.5);
+          ctx.fillRect(dx, dy, 2.5, doorH);
+          ctx.fillStyle = 'rgba(42,58,82,0.22)';
+          ctx.fillRect(dx, dy + doorH - 2.5, doorW, 2.5);
+          ctx.fillRect(dx + doorW - 2.5, dy, 2.5, doorH);
+
+          // Authentic Circular Recessed Brushed-Steel Handle Cup & Key Lock (top-left of every door!)
+          const lx = dx + 34, ly = dy + 54, lr = 18;
+          // Drop shadow under handle bezel
+          ctx.beginPath(); ctx.arc(lx + 1.5, ly + 2.5, lr + 1, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(30,40,56,0.26)'; ctx.fill();
+          // Outer brushed-chrome bezel ring
+          const bg = ctx.createLinearGradient(lx - lr, ly - lr, lx + lr, ly + lr);
+          bg.addColorStop(0, '#eef2f6'); bg.addColorStop(0.5, '#a8b2be'); bg.addColorStop(1, '#687380');
+          ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+          ctx.fillStyle = bg; ctx.fill();
+          // Concave dark inner finger-pull cup
+          const cg = ctx.createRadialGradient(lx - 3, ly - 4, 2, lx, ly, lr - 3.5);
+          cg.addColorStop(0, '#2c343f'); cg.addColorStop(0.65, '#4b5563'); cg.addColorStop(1, '#7c8796');
+          ctx.beginPath(); ctx.arc(lx, ly, lr - 3.5, 0, Math.PI * 2);
+          ctx.fillStyle = cg; ctx.fill();
+          // Raised silver key cylinder center
+          const kg = ctx.createLinearGradient(lx - 8, ly - 8, lx + 8, ly + 8);
+          kg.addColorStop(0, '#f1f5f9'); kg.addColorStop(0.5, '#cbd5e1'); kg.addColorStop(1, '#8b96a3');
+          ctx.beginPath(); ctx.arc(lx, ly - 1, 7.5, 0, Math.PI * 2);
+          ctx.fillStyle = kg; ctx.fill();
+          // Keyhole vertical slot & specular dot
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(lx - 1.3, ly - 5.2, 2.6, 8.2);
+          ctx.beginPath(); ctx.arc(lx - 4, ly - 5, 2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fill();
+
+          // Crisp White Laminated Number Plate Sticker right above the round lock
+          const tagW = 34, tagH = 17;
+          const tx = lx - tagW / 2, ty = dy + 12;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.roundRect(tx, ty, tagW, tagH, 3); ctx.fill();
+          ctx.strokeStyle = 'rgba(100,116,139,0.55)'; ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.fillStyle = '#1e293b';
+          ctx.font = '700 12px "Noto Sans KR", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(num++), lx, ty + tagH / 2 + 0.5);
+        }
+      }
+    }
+
+    // Bottom plinth subtle floor-contact ambient occlusion
+    const botAO = ctx.createLinearGradient(0, h - woodBot - 8, 0, h);
+    botAO.addColorStop(0, 'rgba(60,44,28,0)');
+    botAO.addColorStop(0.35, 'rgba(60,44,28,0.16)');
+    botAO.addColorStop(1, 'rgba(42,30,18,0.42)');
+    ctx.fillStyle = botAO;
+    ctx.fillRect(0, h - woodBot - 8, w, woodBot + 8);
+  }, false);
+
   // Real perspective-rectified HD photo textures (TV monitor screen kept untouched!)
-  const texFrontBoard  = loadPhotoTex('frontBoard',  [28, 72, 54, 255], false);
   const texFlag        = loadPhotoTex('flag',        [240, 240, 240, 255], false);
-  const texBackBoard   = loadPhotoTex('backBoard',   [26, 98, 68, 255], false);
-  const texLockers     = loadPhotoTex('lockers',     [170, 195, 225, 255], false);
   const texWoodFloor   = loadPhotoTex('woodFloor',   [195, 152, 104, 255], true);
   const texCeiling     = loadPhotoTex('ceiling',     [232, 230, 224, 255], true);
   const texOakWood     = loadPhotoTex('oakWood',     [188, 144, 96, 255], true);
@@ -3169,6 +3787,53 @@
     { zc: -1.985, sz: 3.55 },
     { zc:  2.035, sz: 3.45 }
   ];
+  const BLIND_LABEL_ANCHORS = [
+    [-4.33, 1.76, -2.15],
+    [-4.33, 1.76,  1.98]
+  ];
+  const blindLabels = [
+    document.getElementById('blindLabel0'),
+    document.getElementById('blindLabel1')
+  ];
+  for (const el of blindLabels) {
+    if (!el) continue;
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      for (const b of blindLabels) if (b) b.style.display = 'none';
+      if (typeof ensureAudio === 'function') ensureAudio();
+      setBlindsTarget(1.0);
+    });
+  }
+  function updateBlindLabels(eye) {
+    const show = (blindsTarget < 0.05 && blindsOpen < 0.10 && !wallMode && eye[0] > -4.35);
+    const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+    const m = viewProjMat;
+    for (let i = 0; i < blindLabels.length; i++) {
+      const el = blindLabels[i];
+      if (!el) continue;
+      if (!show) { el.style.display = 'none'; continue; }
+      const [wx, wy, wz] = BLIND_LABEL_ANCHORS[i];
+      const cx = m[0]*wx + m[4]*wy + m[8]*wz + m[12];
+      const cy = m[1]*wx + m[5]*wy + m[9]*wz + m[13];
+      const cz = m[2]*wx + m[6]*wy + m[10]*wz + m[14];
+      const cw = m[3]*wx + m[7]*wy + m[11]*wz + m[15];
+      if (cw <= 0.25) { el.style.display = 'none'; continue; }
+      const nx = cx / cw, ny = cy / cw, nz = cz / cw;
+      if (nz < -1 || nz > 1 || nx < -0.94 || nx > 0.94 || ny < -0.82 || ny > 0.82) {
+        el.style.display = 'none'; continue;
+      }
+      const sx = (nx * 0.5 + 0.5) * cssW;
+      const sy = (0.5 - ny * 0.5) * cssH;
+      if (sx < 62 || sx > cssW - 62 || sy < 70 || sy > cssH - 72) {
+        el.style.display = 'none'; continue;
+      }
+      el.style.display = 'flex';
+      el.style.left = sx.toFixed(1) + 'px';
+      el.style.top  = sy.toFixed(1) + 'px';
+    }
+  }
 
   let lastTime = performance.now();
   function frame(now) {
@@ -3306,6 +3971,7 @@
     const { eye, center } = getCameraVectors();
     M4.lookAt(viewMat, eye, center, [0, 1, 0]);
     M4.multiply(viewProjMat, projMat, viewMat);
+    updateBlindLabels(eye);
 
     gl.useProgram(mainProg);
     gl.uniformMatrix4fv(loc.uViewProj, false, viewProjMat);
