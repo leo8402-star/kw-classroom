@@ -613,11 +613,11 @@
     vec3 hdr = (kD * albedo * (hemi * ao + diffTotal)) + (specTotal * mix(vec3(1.0), albedo, metal) * 0.52) + envSpec;
 
     if (uHighlight > 1.5) {
-      float rim = pow(1.0 - NdotV, 1.6);
-      hdr = mix(hdr, vec3(0.18, 0.85, 1.30), 0.28 + 0.52 * rim);
+      float rim = pow(1.0 - NdotV, 2.1);
+      hdr = mix(hdr, vec3(0.20, 0.85, 1.35), 0.07 + 0.38 * rim);
     } else if (uHighlight > 0.5) {
-      float rim = pow(1.0 - NdotV, 2.0);
-      hdr = mix(hdr, vec3(0.20, 0.62, 1.15), 0.18 + 0.36 * rim);
+      float rim = pow(1.0 - NdotV, 2.4);
+      hdr = mix(hdr, vec3(0.22, 0.65, 1.15), 0.04 + 0.24 * rim);
     }
 
     outColor = vec4(clamp(hdr * 0.5, 0.0, 1.0), base.a);
@@ -2368,20 +2368,90 @@
   ];
   const bookshelfMesh = (() => {
     const b = new MeshBuilder();
-    b.addBox(0, 0.56, 0, 0.44, 1.12, 1.62, [0.73, 0.54, 0.35, 1]);
+    const oak = [0.76, 0.58, 0.39, 1], oakEdge = [0.68, 0.50, 0.33, 1], oakDark = [0.54, 0.39, 0.25, 1];
+    const pages = [0.95, 0.93, 0.88, 1];
+    // Genuine hollow 3D wooden cabinet shell (back, top, bottom plinth, sides, center shelf, 3 vertical dividers)
+    b.addBox( 0.195, 0.56, 0, 0.03, 1.10, 1.62, oakDark); // recessed back panel
+    b.addBox( 0.00, 1.105, 0, 0.44, 0.032, 1.64, oak);    // top board with subtle overhang
+    b.addBox( 0.00, 0.065, 0, 0.42, 0.030, 1.60, oak);    // bottom shelf
+    b.addBox( 0.02, 0.025, 0, 0.38, 0.050, 1.56, oakDark);// recessed toe-kick plinth
+    b.addBox( 0.00, 0.585, 0, 0.40, 0.028, 1.58, oakEdge);// middle horizontal shelf
+    b.addBox( 0.00, 0.57, -0.80, 0.42, 1.10, 0.032, oak); // left outer side panel
+    b.addBox( 0.00, 0.57,  0.80, 0.42, 1.10, 0.032, oak); // right outer side panel
+    for (const dz of [-0.40, 0.0, 0.40]) {
+      b.addBox(0.01, 0.58, dz, 0.39, 1.02, 0.026, oakEdge); // 3 vertical dividers -> 8 true 3D cubbies!
+    }
+
+    // Natural classroom library contents inside each of the 8 recessed cubbies
     for (let col = 0; col < 4; col++) {
-      const cz = -0.61 + col * 0.405;
+      const cz = -0.60 + col * 0.40;
       for (let row = 0; row < 2; row++) {
-        const cy = 0.30 + row * 0.52;
-        b.addBox(-0.21, cy, cz, 0.04, 0.42, 0.35, [0.42, 0.30, 0.19, 1]);
-        for (let k = 0; k < 5; k++) {
-          const bh = 0.24 + ((col + k) % 3) * 0.045;
-          b.addBox(-0.12, cy - 0.18 + bh/2, cz - 0.12 + k * 0.06, 0.24, bh, 0.045, bookPalette[(col * 3 + row * 2 + k) % bookPalette.length]);
+        const floorY = row === 0 ? 0.080 : 0.600;
+        const seed = col * 7 + row * 13;
+        if ((col + row) % 3 === 1) {
+          // Cubby style A: Upright books on left + horizontal stacked books on right!
+          let zCur = cz - 0.165;
+          for (let k = 0; k < 4; k++) {
+            const bw = 0.024 + ((seed + k * 3) % 3) * 0.010;
+            const bh = 0.21 + ((seed + k * 5) % 4) * 0.032;
+            const bd = 0.22 + ((seed + k) % 3) * 0.025;
+            const colBook = bookPalette[(seed + k * 3) % bookPalette.length];
+            b.addBox(0.05 - (0.28 - bd) * 0.3, floorY + bh / 2, zCur + bw / 2, bd, bh, bw, colBook);
+            b.addBox(0.05 - (0.28 - bd) * 0.3, floorY + bh + 0.003, zCur + bw / 2, bd - 0.012, 0.006, bw - 0.006, pages);
+            zCur += bw + 0.004;
+          }
+          // Horizontal stack of 3 textbooks/picture books on the right side of the cubby
+          let sy = floorY;
+          for (let s = 0; s < 3; s++) {
+            const sh = 0.028 + (s % 2) * 0.008;
+            const sw = 0.155 - s * 0.010;
+            const sd = 0.23 - s * 0.012;
+            const cStack = bookPalette[(seed + s * 4 + 2) % bookPalette.length];
+            b.addBox(0.03, sy + sh / 2, cz + 0.085, sd, sh, sw, cStack);
+            b.addBox(0.03 - sd * 0.48, sy + sh / 2, cz + 0.085, 0.008, sh - 0.008, sw - 0.012, pages);
+            sy += sh + 0.002;
+          }
+        } else {
+          // Cubby style B: Natural upright row + 1–2 casually leaning books + colorful binder!
+          let zCur = cz - 0.165;
+          const uprightCount = 6 + (seed % 2);
+          for (let k = 0; k < uprightCount; k++) {
+            const bw = 0.022 + ((seed + k * 5) % 4) * 0.007;
+            const bh = 0.19 + ((seed + k * 7) % 5) * 0.028;
+            const bd = 0.21 + ((seed + k * 2) % 3) * 0.025;
+            const colBook = bookPalette[(seed + k * 2) % bookPalette.length];
+            const bx = 0.04 + ((k % 3) - 1) * 0.012;
+            b.addBox(bx, floorY + bh / 2, zCur + bw / 2, bd, bh, bw, colBook);
+            // Crisp white spine label band on thicker reference books
+            if (bw >= 0.034) {
+              b.addBox(bx - bd / 2 - 0.002, floorY + bh * 0.72, zCur + bw / 2, 0.004, 0.032, bw * 0.78, pages);
+            }
+            zCur += bw + 0.003;
+            if (zCur > cz + 0.08) break;
+          }
+          // Leaning book resting naturally at ~18 deg against the row
+          const leanH = 0.24, leanCol = bookPalette[(seed + 9) % bookPalette.length];
+          addTransformedBox(b, 0.04, floorY + leanH * 0.46, Math.min(cz + 0.125, zCur + 0.035), 0.22, leanH, 0.028, 0, 0.30, leanCol);
         }
       }
     }
-    b.addBox(-0.02, 1.21, -0.47, 0.30, 0.18, 0.36, [0.18, 0.24, 0.36, 1]);
-    b.addBox(-0.02, 1.19, -0.03, 0.32, 0.14, 0.32, [0.88, 0.78, 0.24, 1]);
+
+    // Two realistic open-top classroom storage baskets on top of the bookshelf (with rim & side handles)
+    for (const [bz, bw, bh, col, rimCol] of [
+      [-0.48, 0.38, 0.17, [0.22, 0.30, 0.44, 1], [0.16, 0.22, 0.34, 1]],
+      [ 0.02, 0.34, 0.14, [0.88, 0.78, 0.32, 1], [0.76, 0.66, 0.24, 1]]
+    ]) {
+      const by = 1.121;
+      b.addBox(-0.01, by + 0.01, bz, 0.30, 0.02, bw, rimCol); // base
+      b.addBox(-0.155, by + bh / 2, bz, 0.018, bh, bw, col);  // front wall
+      b.addBox( 0.135, by + bh / 2, bz, 0.018, bh, bw, col);  // back wall
+      b.addBox(-0.01, by + bh / 2, bz - bw / 2 + 0.009, 0.30, bh, 0.018, col); // left wall
+      b.addBox(-0.01, by + bh / 2, bz + bw / 2 - 0.009, 0.30, bh, 0.018, col); // right wall
+      b.addBox(-0.01, by + bh, bz, 0.315, 0.016, bw + 0.015, rimCol);          // top lip
+      // Colored folders / notebooks peeking out of basket
+      b.addBox(0.01, by + bh * 0.68, bz - 0.04, 0.20, bh * 0.9, 0.03, [0.94, 0.94, 0.92, 1]);
+      b.addBox(-0.02, by + bh * 0.62, bz + 0.05, 0.18, bh * 0.8, 0.025, [0.82, 0.34, 0.28, 1]);
+    }
     return b.build();
   })();
 
@@ -2466,12 +2536,12 @@
     mbMetal.addCylinder(fx, ROOM_H - 0.13, fz, 0.022, 0.022, 0.18, 10, [0.80, 0.82, 0.85, 1]);
   }
 
-  // --- FRONT WALL (z = -4.55) ---
+  // --- FRONT WALL (z = -4.75) ---
   const wallWhite = [0.93, 0.94, 0.92, 1], wallGreen = [0.73, 0.86, 0.62, 1], baseWood = [0.46, 0.34, 0.24, 1], chairRail = [0.86, 0.88, 0.84, 1];
-  addBoxMat(mbMatte, 0, ROOM_H/2, -4.60, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
-  addBoxMat(mbMatte, 0, 0.56, -4.54, ROOM_W, 1.12, 0.02, wallGreen);
-  addBoxMat(mbGloss, 0, 1.125, -4.532, ROOM_W, 0.026, 0.024, chairRail); // clean chair-rail molding
-  addBoxMat(mbMatte, 0, 0.045, -4.53, ROOM_W, 0.09, 0.025, baseWood);
+  addBoxMat(mbMatte, 0, ROOM_H/2, -4.80, ROOM_W + 0.2, ROOM_H, 0.1, wallWhite);
+  addBoxMat(mbMatte, 0, 0.56, -4.74, ROOM_W, 1.12, 0.02, wallGreen);
+  addBoxMat(mbGloss, 0, 1.125, -4.732, ROOM_W, 0.026, 0.024, chairRail); // clean chair-rail molding
+  addBoxMat(mbMatte, 0, 0.045, -4.73, ROOM_W, 0.09, 0.025, baseWood);
 
   // HD 2048px Front Chalkboard + 3D Walnut Outer Frame Molding
   addTexStatic(0.15, 1.66, -3.84 - DZ, 5.65, 1.28, 0.06, texFrontBoard, {
@@ -2673,16 +2743,16 @@
     addBoxMat(mbMetal, 4.365, 1.09, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
     addBoxMat(mbMetal, 4.365, 0.81, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
   }
-  buildCorridorBay(-3.79, -0.24, -1);
-  buildCorridorBay( 0.28,  3.79,  1);
+  buildCorridorBay(-3.89, -0.24, -1);
+  buildCorridorBay( 0.28,  3.89,  1);
 
-  // HD Real Photo Hallway Exterior View spanning full 9.1m corridor length!
-  addBoxMat(mbMatte, 5.65, -0.02, 0, 2.4, 0.04, 9.6, [0.80, 0.81, 0.80, 1]);
-  addBoxMat(mbMatte, 5.65, 2.82, 0, 2.4, 0.08, 9.6, [0.92, 0.93, 0.94, 1]);
-  addTexStatic(6.65, 1.72, 0, 0.06, 2.2, 9.4, texHallwayView, { mat: [0.8, 0, 0, 0.1] });
-  addTexStatic(5.65, 2.75, -2.2, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addTexStatic(5.65, 2.75,  2.2, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addBoxMat(mbMatte, 5.15, 2.74, 0, 0.075, 0.075, 9.2, [0.24, 0.44, 0.68, 1]);
+  // HD Real Photo Hallway Exterior View spanning full 9.5m corridor length!
+  addBoxMat(mbMatte, 5.65, -0.02, 0, 2.4, 0.04, 10.0, [0.80, 0.81, 0.80, 1]);
+  addBoxMat(mbMatte, 5.65, 2.82, 0, 2.4, 0.08, 10.0, [0.92, 0.93, 0.94, 1]);
+  addTexStatic(6.65, 1.72, 0, 0.06, 2.2, 9.8, texHallwayView, { mat: [0.8, 0, 0, 0.1] });
+  addTexStatic(5.65, 2.75, -2.3, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  addTexStatic(5.65, 2.75,  2.3, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  addBoxMat(mbMatte, 5.15, 2.74, 0, 0.075, 0.075, 9.6, [0.24, 0.44, 0.68, 1]);
 
   // Tall Oak Cabinet + Mini Basketball Hoop (3D Woven Net!) + Sculpted Cowboy Hat
   const hoopZ = -0.64;
