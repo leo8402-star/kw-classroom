@@ -26,6 +26,19 @@
       user-select: text;
       -webkit-user-select: text;
     }
+    /* Semi-transparent HUD & smooth ON/OFF toggle */
+    body > div.z-20 {
+      opacity: 0.78;
+      transition: opacity 0.22s ease;
+    }
+    body > div.z-20:hover {
+      opacity: 0.96;
+    }
+    body.hud-hidden > div.z-20,
+    body.hud-hidden #crosshair {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased relative overflow-hidden">
@@ -39,13 +52,31 @@
     <span>🪟</span><span>블라인드 열기</span>
   </button>
 
+  <!-- 3D-Projected Clickable Corridor Sliding Door Labels (앞문 / 뒷문) -->
+  <div id="doorLabelFront" style="display:none;" class="fixed left-0 top-0 z-[16] -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5">
+    <button id="doorBtnFrontMain" type="button" class="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-700/85 hover:bg-emerald-600 text-white border border-white/50 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95">
+      <span>🚪</span><span class="door-label-text">앞문 열기 [E]</span>
+    </button>
+    <button id="doorBtnFrontClose" type="button" style="display:none;" class="px-2.5 py-2 rounded-full bg-slate-900/80 hover:bg-slate-800 text-white/90 border border-white/35 backdrop-blur-md shadow-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95">
+      닫기
+    </button>
+  </div>
+  <div id="doorLabelBack" style="display:none;" class="fixed left-0 top-0 z-[16] -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5">
+    <button id="doorBtnBackMain" type="button" class="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-700/85 hover:bg-emerald-600 text-white border border-white/50 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95">
+      <span>🚪</span><span class="door-label-text">뒷문 열기 [E]</span>
+    </button>
+    <button id="doorBtnBackClose" type="button" style="display:none;" class="px-2.5 py-2 rounded-full bg-slate-900/80 hover:bg-slate-800 text-white/90 border border-white/35 backdrop-blur-md shadow-lg text-xs font-medium whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95">
+      닫기
+    </button>
+  </div>
+
   <!-- Top HUD -->
   <div class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
     <div class="pointer-events-auto flex items-center gap-2 bg-[var(--card)]/85 backdrop-blur-md border border-[var(--border)] rounded-xl px-3 py-2 shadow-lg">
       <span class="inline-block w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
-      <span class="font-semibold text-sm">4학년 1반 3D 교실</span>
+      <span id="roomTitleText" class="font-semibold text-sm">4학년 1반 3D 교실</span>
       <span class="hidden xl:inline text-xs text-[var(--muted-foreground)] border-l border-[var(--border)] pl-2">
-        실사 PBR · IBL 반사 · 소프트 그림자 · 60FPS
+        실사 텍스처 · SSAO · 소프트 그림자 · 물리 밀기
       </span>
     </div>
 
@@ -434,32 +465,22 @@
     return mask / (1.0 + 0.08 * t * t);
   }
 
-  // Procedural RoomEnvironment IBL (PMREM-style roughness-blurred classroom reflections!)
   vec3 sampleClassroomEnv(vec3 P, vec3 R, float rough, float lightsOn) {
-    // Warm oak floor bounce -> soft sage lower wall -> warm plaster upper wall & ceiling
-    vec3 floorBounce = vec3(0.30, 0.21, 0.13) * uAmbientTint;
-    vec3 wallMid     = vec3(0.38, 0.41, 0.36) * uAmbientTint;
-    vec3 ceilBounce  = vec3(0.46, 0.47, 0.48) * uAmbientTint;
-    vec3 env = mix(floorBounce, wallMid, smoothstep(-0.35, 0.05, R.y));
-    env = mix(env, ceilBounce, smoothstep(0.05, 0.55, R.y));
-
-    // Warm directional window softbox reflection on -X (stronger & crisper on glossy wood/metal)
-    float winSharp = mix(0.35, 0.05, rough);
-    float winGlow = smoothstep(0.15 + winSharp, 0.92, -R.x) * smoothstep(-0.22, 0.62, R.y + 0.18);
-    env += uWinCol * winGlow * (0.58 + 0.68 * uBlindsOpen);
-
-    // Subtle cool corridor glass reflection on +X
-    float corrGlow = smoothstep(0.40, 0.92, R.x) * smoothstep(-0.15, 0.55, R.y + 0.12);
-    env += vec3(0.42, 0.48, 0.56) * corrGlow * 0.26;
-
-    // 4 Cool-White Ceiling LED Panel Softbox Reflections (contrasts with warm window daylight!)
-    if (lightsOn > 0.5 && R.y > 0.10) {
+    vec3 env = mix(vec3(0.22, 0.16, 0.10), vec3(0.34, 0.37, 0.40) * uAmbientTint, smoothstep(-0.25, 0.35, R.y));
+    // Soft window bay glow (-X) boosted when blinds are raised!
+    float winGlow = smoothstep(0.25, 0.90, -R.x) * smoothstep(-0.25, 0.65, R.y + 0.15);
+    env += uWinCol * winGlow * (0.42 + 0.55 * uBlindsOpen);
+    // Corridor glass sky glow (+X)
+    float corrGlow = smoothstep(0.45, 0.92, R.x) * smoothstep(-0.15, 0.55, R.y + 0.12);
+    env += (uWinCol * 0.45 + vec3(0.08)) * corrGlow * 0.22;
+    // 4 Elongated Front-to-Back Ceiling LED Strip Reflections (covering all 8 LED panels at half ALU cost!)
+    if (lightsOn > 0.5 && R.y > 0.12) {
       float led = 0.0;
-      led += rectAreaSpec(P, R, vec3(-1.95, 2.83, -2.34), vec2(0.19, 1.52), rough * 0.82);
-      led += rectAreaSpec(P, R, vec3( 1.95, 2.83, -2.34), vec2(0.19, 1.52), rough * 0.82);
-      led += rectAreaSpec(P, R, vec3(-1.95, 2.83,  2.35), vec2(0.19, 1.52), rough * 0.82);
-      led += rectAreaSpec(P, R, vec3( 1.95, 2.83,  2.35), vec2(0.19, 1.52), rough * 0.82);
-      env += vec3(1.06, 1.15, 1.28) * led * 0.95;
+      led += rectAreaSpec(P, R, vec3(-1.95, 2.83, -2.34), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3( 1.95, 2.83, -2.34), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3(-1.95, 2.83,  2.35), vec2(0.18, 1.48), rough * 0.85);
+      led += rectAreaSpec(P, R, vec3( 1.95, 2.83,  2.35), vec2(0.18, 1.48), rough * 0.85);
+      env += vec3(1.12, 1.18, 1.24) * led * 0.88;
     }
     return env;
   }
@@ -479,7 +500,7 @@
     if (base.a < 0.03) discard;
 
     if (uIsShadowQuad > 0.5) {
-      outColor = vec4(0.022, 0.015, 0.008, base.a * 0.78);
+      outColor = vec4(0.020, 0.014, 0.008, base.a * 0.82);
       return;
     }
 
@@ -492,7 +513,7 @@
     }
     if (uEmissive > 1.5) {
       // Pure exterior blue sky & blazing sun (unaffected by indoor fluorescent light switch)
-      outColor = vec4(clamp(albedo * 0.74, 0.0, 1.0), base.a);
+      outColor = vec4(clamp(albedo * 0.76, 0.0, 1.0), base.a);
       return;
     }
     if (uEmissive > 0.5) {
@@ -514,7 +535,7 @@
       vec3 surfGrad = dPosX * dLumX + dPosY * dLumY;
       float gLen = length(surfGrad);
       if (gLen > 1e-6) {
-        N = normalize(N - (surfGrad / max(gLen, 0.070)) * uBumpStrength);
+        N = normalize(N - (surfGrad / max(gLen, 0.075)) * uBumpStrength);
       }
     }
 
@@ -523,44 +544,43 @@
     float metal = clamp(uMat.y, 0.0, 1.0);
     float envStr = uMat.w;
 
-    // Rich Architectural Corner & Crevice AO (8.8m x 9.5m — grounds walls, ceiling & floor at zero GPU cost!)
+    // Room Architectural Corner AO (8.8m x 9.1m — crisp DSLR wall/ceiling/floor crease depth!)
     float ao = 1.0;
     if (uMat.z > 0.5 && vWorldPos.x > -4.45 && vWorldPos.x < 4.45) {
       float dx = 4.4 - abs(vWorldPos.x);
-      float dz = 4.75 - abs(vWorldPos.z);
+      float dz = 4.55 - abs(vWorldPos.z);
       float dyFloor = max(0.0, vWorldPos.y);
       float dyCeil = max(0.0, 2.85 - vWorldPos.y);
-      float edgeX = smoothstep(0.0, 0.78, dx);
-      float edgeZ = smoothstep(0.0, 0.78, dz);
-      float edgeY = smoothstep(0.0, 0.50, min(dyFloor, dyCeil));
-      ao = mix(0.56, 1.0, edgeX * edgeZ) * mix(0.64, 1.0, max(edgeY, min(edgeX, edgeZ)));
+      float edgeX = smoothstep(0.0, 0.72, dx);
+      float edgeZ = smoothstep(0.0, 0.72, dz);
+      float edgeY = smoothstep(0.0, 0.46, min(dyFloor, dyCeil));
+      ao = mix(0.58, 1.0, edgeX * edgeZ) * mix(0.68, 1.0, max(edgeY, min(edgeX, edgeZ)));
     }
 
-    // Single Main Directional Soft Shadow Map (2048px PCF, cached!)
+    // Soft Shadow Map
     vec3 Lsun = normalize(uSunDir);
     float shadow = calcShadow(vShadowPos, N, Lsun);
     float sunVis = mix(0.24, 1.0, shadow);
 
-    // 1. Hemisphere Indirect Radiosity (Reduced flat fill -> richer warm floor bounce + directional window gradient!)
+    // 1. Hemisphere Indirect Radiosity Bounce (Warm honey-oak floor bounce + Natural window daylight gradient)
     float upFactor = N.y * 0.5 + 0.5;
-    vec3 bounceFloor = vec3(0.42, 0.33, 0.24) * uAmbientTint;
-    vec3 bounceCeil  = vec3(0.44, 0.49, 0.56) * uAmbientTint;
+    vec3 bounceFloor = vec3(0.46, 0.37, 0.27) * uAmbientTint;
+    vec3 bounceCeil  = vec3(0.52, 0.58, 0.65) * uAmbientTint;
     vec3 hemi = mix(bounceFloor, bounceCeil, upFactor);
     if (N.y < -0.5) {
-      // Natural warm-neutral ceiling depth (brighter near LEDs, darker near perimeter corners)
-      hemi += vec3(0.40, 0.39, 0.38) * mix(0.40, 0.92, uLightsOn);
+      hemi += vec3(0.46, 0.48, 0.52) * mix(0.42, 0.92, uLightsOn);
     }
-    float winGrad = smoothstep(4.6, -4.4, vWorldPos.x);
-    float winSide = smoothstep(-0.35, 0.85, -N.x);
-    hemi += uWinCol * ((0.10 + 0.14 * uBlindsOpen) + (0.24 + 0.28 * uBlindsOpen) * winGrad * (0.38 + 0.62 * winSide));
-    hemi *= mix(0.42 + 0.28 * uBlindsOpen, 0.76 + 0.12 * uBlindsOpen, uLightsOn);
+    float winGrad = smoothstep(4.5, -4.4, vWorldPos.x);
+    float winSide = smoothstep(-0.3, 0.85, -N.x);
+    hemi += uWinCol * ((0.11 + 0.15 * uBlindsOpen) + (0.25 + 0.28 * uBlindsOpen) * winGrad * (0.4 + 0.6 * winSide));
+    hemi *= mix(0.42 + 0.26 * uBlindsOpen, 0.78 + 0.12 * uBlindsOpen, uLightsOn);
 
-    // 2. Direct Key Warm Window Daylight / Sunlight
+    // 2. Direct Key Sunlight / Warm Window Directional Light
     float diffSun = max(dot(N, Lsun), 0.0);
     vec3 Hsun = normalize(Lsun + V);
-    float specPow = mix(220.0, 14.0, rough * rough);
-    float specSun = pow(max(dot(N, Hsun), 0.0), specPow) * (0.10 + 0.48 * (1.0 - rough));
-    vec3 directCol = uSunCol * sunVis;
+    float specPow = mix(190.0, 14.0, rough * rough);
+    float specSun = pow(max(dot(N, Hsun), 0.0), specPow) * (0.12 + 0.46 * (1.0 - rough));
+    vec3 directCol = uSunCol * vec3(1.04, 0.97, 0.88) * sunVis;
 
     // 2b. Analytical Streaming Window Sunlight Patch through 2x 4-Pane Window Bays!
     if (uBlindsOpen > 0.01 && vWorldPos.x > -4.38 && vWorldPos.x < 4.42 && Lsun.x < -0.15) {
@@ -584,7 +604,7 @@
         float yMask = smoothstep(0.99, 1.06, wHit.y) * (1.0 - smoothstep(openTop - 0.07, openTop + 0.03, wHit.y)) * transom;
         float distFade = 1.0 - smoothstep(2.6, 10.0, tWin) * 0.38;
         float patchMask = zMask * yMask * distFade * uBlindsOpen;
-        vec3 sunBeamCol = uSunCol * vec3(1.58, 1.38, 1.04) * patchMask * shadow;
+        vec3 sunBeamCol = uSunCol * vec3(1.62, 1.42, 1.08) * patchMask * shadow;
         directCol += sunBeamCol;
       }
     }
@@ -592,7 +612,7 @@
     vec3 diffTotal = directCol * diffSun;
     vec3 specTotal = directCol * specSun;
 
-    // 3. 4 Cool-White Overhead Ceiling Fluorescent Light Pairs (no extra shadow maps -> 60FPS!)
+    // 3. 4 Cool-White Overhead Ceiling LED Light Pairs (natural cool/warm balance with window daylight!)
     if (uLightsOn > 0.5) {
       vec3 lp[4];
       lp[0] = vec3(-1.95, 2.75, -2.34);
@@ -603,18 +623,18 @@
         vec3 Lv = lp[i] - vWorldPos;
         float dist = length(Lv);
         vec3 L = Lv / max(dist, 0.001);
-        float att = 1.0 / (1.0 + 0.14 * dist * dist);
+        float att = 1.0 / (1.0 + 0.12 * dist * dist);
         float ndl = max(dot(N, L), 0.0);
-        float localVis = mix(0.55, 1.0, shadow);
-        vec3 lc = vec3(0.92, 0.96, 1.04) * 0.52 * att * localVis;
+        float localVis = mix(0.56, 1.0, shadow);
+        vec3 lc = vec3(0.93, 0.97, 1.05) * 0.52 * att * localVis;
         diffTotal += lc * ndl;
         vec3 H = normalize(L + V);
-        specTotal += lc * pow(max(dot(N, H), 0.0), specPow) * (0.10 + 0.48 * (1.0 - rough));
+        specTotal += lc * pow(max(dot(N, H), 0.0), specPow) * (0.14 + 0.48 * (1.0 - rough));
       }
     }
 
-    // 4. Physically-Based Fresnel & RoomEnvironment IBL Reflections
-    vec3 F0 = mix(vec3(0.04), albedo, metal);
+    // 4. Controlled Fresnel & Environment Reflections (roughness-attenuated so floor & brushed steel shine naturally!)
+    vec3 F0 = mix(vec3(0.035), albedo, metal);
     vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdotV, 5.0);
     vec3 R = reflect(-V, N);
     vec3 envCol = sampleClassroomEnv(vWorldPos, R, rough, uLightsOn);
@@ -634,8 +654,7 @@
     outColor = vec4(clamp(hdr * 0.5, 0.0, 1.0), base.a);
   }`;
 
-  // PASS 3: Lightweight 60FPS Post-Processing (Emissive Bloom + Photographic Vignette + ACES Filmic + sRGB)
-  // Heavy 14-tap full-res SSAO removed for rock-solid 60FPS; replaced by Corner AO + Contact Shadows + RoomEnvironment IBL!
+  // PASS 3: Fullscreen Post-Processing (14-Tap Depth SSAO + Crisp Emissive Bloom + CAS + ACES)
   const postVS = `#version 300 es
   precision highp float;
   out vec2 vUV;
@@ -656,6 +675,11 @@
   uniform float uFar;
   out vec4 outColor;
 
+  float linearDepth(float d) {
+    float z = d * 2.0 - 1.0;
+    return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+  }
+
   vec3 acesToneMap(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
@@ -665,22 +689,60 @@
     vec3 hdr = texture(uSceneColor, vUV).rgb * 2.0;
 
     if (uEnableFX > 0.5) {
-      // Fast 4-tap Emissive-Only HDR Bloom (ceiling LEDs & sunlit windows glow cleanly at 60FPS!)
-      vec2 d = uTexelSize * 5.5;
+      // 1. Fast 8-Tap Golden-Angle Depth SSAO (Crisp Grounded Contact Shadows at ~2x speed!)
+      float rawD = texture(uSceneDepth, vUV).r;
+      if (rawD < 0.999) {
+        float cDepth = linearDepth(rawD);
+        if (cDepth < 16.0) {
+          float rnd = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;
+          float occ = 0.0;
+          float pxRad = clamp(22.0 / max(cDepth, 0.7), 3.0, 15.0);
+          for (int i = 0; i < 8; i++) {
+            float fi = float(i) + 0.5;
+            float ang = fi * 2.39996 + rnd;
+            float r = sqrt(fi / 8.0) * pxRad;
+            vec2 uvOff = vUV + vec2(cos(ang), sin(ang)) * r * uTexelSize;
+            float sDepth = linearDepth(texture(uSceneDepth, uvOff).r);
+            float diff = cDepth - sDepth;
+            if (diff > 0.012 && diff < 0.44) {
+              occ += 1.0 - smoothstep(0.16, 0.44, diff);
+            }
+          }
+          float distFade = 1.0 - smoothstep(10.0, 16.0, cDepth);
+          float ssao = 1.0 - clamp((occ / 8.0) * 0.80 * distFade, 0.0, 0.50);
+          hdr *= ssao;
+        }
+      }
+
+      // 2. Crisp 4-Tap Emissive-Only HDR Bloom (threshold 1.44 so wood floor NEVER hazes!)
+      vec2 bOff1 = vec2(5.5, 5.5) * uTexelSize;
+      vec2 bOff2 = vec2(-5.5, 5.5) * uTexelSize;
+      vec3 b1 = texture(uSceneColor, vUV + bOff1).rgb * 2.0;
+      vec3 b2 = texture(uSceneColor, vUV - bOff1).rgb * 2.0;
+      vec3 b3 = texture(uSceneColor, vUV + bOff2).rgb * 2.0;
+      vec3 b4 = texture(uSceneColor, vUV - bOff2).rgb * 2.0;
       vec3 bloom =
-        max(texture(uSceneColor, vUV + vec2( d.x,  d.y)).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
-        max(texture(uSceneColor, vUV + vec2(-d.x,  d.y)).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
-        max(texture(uSceneColor, vUV + vec2( d.x, -d.y)).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
-        max(texture(uSceneColor, vUV + vec2(-d.x, -d.y)).rgb * 2.0 - vec3(1.42), vec3(0.0));
+        max(b1 - vec3(1.44), vec3(0.0)) +
+        max(b2 - vec3(1.44), vec3(0.0)) +
+        max(b3 - vec3(1.44), vec3(0.0)) +
+        max(b4 - vec3(1.44), vec3(0.0));
       hdr += bloom * 0.085;
 
-      // Subtle Photographic Camera Vignette
+      // 3. Subtle Contrast-Adaptive Sharpening (CAS) for razor-crisp micro-details
+      vec3 cN = texture(uSceneColor, vUV + vec2(0.0,  uTexelSize.y)).rgb * 2.0;
+      vec3 cS = texture(uSceneColor, vUV + vec2(0.0, -uTexelSize.y)).rgb * 2.0;
+      vec3 cE = texture(uSceneColor, vUV + vec2( uTexelSize.x, 0.0)).rgb * 2.0;
+      vec3 cW = texture(uSceneColor, vUV + vec2(-uTexelSize.x, 0.0)).rgb * 2.0;
+      vec3 localAvg = (cN + cS + cE + cW) * 0.25;
+      vec3 sharpDelta = clamp(hdr - localAvg, vec3(-0.20), vec3(0.20));
+      hdr = max(vec3(0.0), hdr + sharpDelta * 0.38);
+
+      // 4. Subtle Photographic Camera Vignette
       vec2 vc = vUV - 0.5;
-      hdr *= 1.0 - dot(vc, vc) * 0.16;
+      hdr *= 1.0 - dot(vc, vc) * 0.14;
     }
 
-    // ACES Filmic Tone Mapping (natural indoor exposure 1.10) -> sRGB Color Space
-    vec3 mapped = acesToneMap(hdr * 1.10);
+    vec3 mapped = acesToneMap(hdr * 1.08);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
   }`;
 
@@ -1446,16 +1508,411 @@
     ctx.fillRect(0, h - woodBot - 8, w, woodBot + 8);
   }, false);
 
-  // Real perspective-rectified HD photo textures (TV monitor screen kept untouched!)
-  const texFlag        = loadPhotoTex('flag',        [240, 240, 240, 255], false);
+  // Crisp & Lightweight 512x340 Official Framed Taegeukgi (대한민국 국기법 3:2 공식 비율)
+  const texFlag = makeCanvasTex(512, 340, (ctx, W, H) => {
+    // 1. Dark walnut wooden outer frame with subtle bevel
+    const fGrad = ctx.createLinearGradient(0, 0, W, H);
+    fGrad.addColorStop(0, '#4a301e');
+    fGrad.addColorStop(0.5, '#382315');
+    fGrad.addColorStop(1, '#2a190e');
+    ctx.fillStyle = fGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    const frame = 15;
+    // Outer bevel highlight & shadow
+    ctx.strokeStyle = 'rgba(255,228,196,0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, W - 4, H - 4);
+
+    // Thin gold inner fillet around flag mat
+    ctx.strokeStyle = '#c8a252';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(frame - 2, frame - 2, W - (frame - 2) * 2, H - (frame - 2) * 2);
+
+    // 2. Crisp white flag canvas (exact 3:2 ratio inside frame)
+    const fx = frame, fy = frame;
+    const fw = W - frame * 2, fh = H - frame * 2;
+    ctx.fillStyle = '#fcfcfa';
+    ctx.fillRect(fx, fy, fw, fh);
+
+    // Subtle silk fabric weave texture
+    ctx.fillStyle = 'rgba(180,185,192,0.045)';
+    for (let y = fy; y < fy + fh; y += 4) ctx.fillRect(fx, y, fw, 1);
+
+    // Official Taegeukgi geometry (centered at cx, cy, unit u = fh / 24)
+    const cx = fx + fw * 0.5;
+    const cy = fy + fh * 0.5;
+    const R = fh * 0.25; // Taegeuk radius = H/4
+    const diagAngle = Math.atan2(fh, fw); // ~33.69 deg
+
+    // 3. Taegeuk (Red upper-right #CD2E3A, Blue lower-left #0047A0)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(diagAngle);
+
+    // Full blue base circle
+    ctx.fillStyle = '#0047A0';
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Upper red semicircle (y <= 0 in rotated frame)
+    ctx.fillStyle = '#CD2E3A';
+    ctx.beginPath();
+    ctx.arc(0, 0, R, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Left red small circle (-R/2, 0) & right blue small circle (+R/2, 0)
+    ctx.fillStyle = '#CD2E3A';
+    ctx.beginPath();
+    ctx.arc(-R * 0.5, 0, R * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0047A0';
+    ctx.beginPath();
+    ctx.arc(R * 0.5, 0, R * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Four Trigrams (건·곤·감·리) at exact official spacing
+    const barLen = R;          // H/4
+    const barThick = R / 6;    // H/24
+    const barGap = R / 12;     // H/48
+    const splitGap = R / 12;   // H/48
+    const innerDist = R * 1.5; // R + R/2
+
+    function drawTrigram(angle, bars) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#111111';
+      for (let i = 0; i < 3; i++) {
+        const x = innerDist + i * (barThick + barGap);
+        if (bars[i] === 1) {
+          ctx.fillRect(x, -barLen * 0.5, barThick, barLen);
+        } else {
+          const half = (barLen - splitGap) * 0.5;
+          ctx.fillRect(x, -barLen * 0.5, barThick, half);
+          ctx.fillRect(x, splitGap * 0.5, barThick, half);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Top-left: 건 (乾) [1,1,1], Bottom-right: 곤 (坤) [0,0,0]
+    // Top-right: 감 (坎) [0,1,0], Bottom-left: 리 (離) [1,0,1]
+    drawTrigram(Math.PI + diagAngle, [1, 1, 1]); // 건 (top-left)
+    drawTrigram(diagAngle,           [0, 0, 0]); // 곤 (bottom-right)
+    drawTrigram(-diagAngle,          [0, 1, 0]); // 감 (top-right)
+    drawTrigram(Math.PI - diagAngle, [1, 0, 1]); // 리 (bottom-left)
+
+    // 5. Soft glass frame shadow + diagonal glass reflection sheen
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(fx + 5, fy + 5, fw - 10, fh - 10);
+    const sheen = ctx.createLinearGradient(fx, fy, fx + fw * 0.65, fy + fh);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(0.32, 'rgba(255,255,255,0.04)');
+    sheen.addColorStop(0.38, 'rgba(255,255,255,0.0)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.03)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(fx, fy, fw, fh);
+  }, false);
   const texWoodFloor   = loadPhotoTex('woodFloor',   [195, 152, 104, 255], true);
   const texCeiling     = loadPhotoTex('ceiling',     [232, 230, 224, 255], true);
   const texOakWood     = loadPhotoTex('oakWood',     [188, 144, 96, 255], true);
   const texBlinds      = loadPhotoTex('blinds',      [180, 185, 190, 255], false);
   const texPoster      = loadPhotoTex('poster',      [240, 242, 246, 255], false);
-  const texTV          = loadPhotoTex('tv',          [205, 222, 240, 255], false);
+  // Crisp 1024x576 Google Search screen texture for Wall-Mounted Monitor & Teacher PC Monitor
+  const texTV = makeCanvasTex(1024, 576, (ctx, w, h) => {
+    // 1. Pure white browser viewport background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Chrome Browser Top Bar (Tab strip + Omnibox)
+    ctx.fillStyle = '#dee1e6';
+    ctx.fillRect(0, 0, w, 34);
+    // Active tab ("Google")
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(14, 6, 170, 28, [8, 8, 0, 0]);
+    ctx.fill();
+    ctx.fillStyle = '#4285f4';
+    ctx.beginPath(); ctx.arc(32, 20, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#202124';
+    ctx.font = '600 13px "Malgun Gothic", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Google', 46, 20);
+    // Window controls (right)
+    ctx.fillStyle = '#5f6368';
+    ctx.fillRect(w - 92, 19, 10, 2);
+    ctx.strokeStyle = '#5f6368'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(w - 64, 14, 10, 10);
+    ctx.beginPath(); ctx.moveTo(w - 34, 14); ctx.lineTo(w - 24, 24); ctx.moveTo(w - 24, 14); ctx.lineTo(w - 34, 24); ctx.stroke();
+
+    // Address bar strip
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 34, w, 38);
+    ctx.fillStyle = '#f1f3f4';
+    ctx.beginPath();
+    ctx.roundRect(86, 40, w - 172, 26, 13);
+    ctx.fill();
+    ctx.fillStyle = '#5f6368';
+    ctx.font = '500 13px sans-serif';
+    ctx.fillText('←   →   ↻', 18, 53);
+    ctx.fillStyle = '#202124';
+    ctx.font = '500 13px sans-serif';
+    ctx.fillText('🔒  https://www.google.com', 104, 53);
+    ctx.fillStyle = '#e8eaed';
+    ctx.fillRect(0, 72, w, 1);
+
+    // 3. Google Top-Right Navigation (Gmail, 이미지, Apps grid, Profile)
+    ctx.fillStyle = '#3c4043';
+    ctx.font = '500 14px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('Gmail     이미지', w - 92, 98);
+    // 9-dot menu
+    ctx.fillStyle = '#5f6368';
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        ctx.beginPath(); ctx.arc(w - 72 + c * 6, 92 + r * 6, 1.8, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Blue profile avatar
+    ctx.fillStyle = '#1a73e8';
+    ctx.beginPath(); ctx.arc(w - 34, 98, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('4', w - 34, 99);
+
+    // 4. Iconic 6-Color Google Logo
+    const letters = [
+      { ch: 'G', col: '#4285F4' },
+      { ch: 'o', col: '#EA4335' },
+      { ch: 'o', col: '#FBBC05' },
+      { ch: 'g', col: '#4285F4' },
+      { ch: 'l', col: '#34A853' },
+      { ch: 'e', col: '#EA4335' }
+    ];
+    ctx.font = '700 94px "Product Sans", "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const widths = letters.map(l => ctx.measureText(l.ch).width);
+    const totalW = widths.reduce((a, b) => a + b, 0);
+    let lx = (w - totalW) * 0.5;
+    const ly = 248;
+    letters.forEach((l, idx) => {
+      ctx.fillStyle = l.col;
+      ctx.fillText(l.ch, lx, ly);
+      lx += widths[idx];
+    });
+
+    // 5. Rounded Pill Search Bar
+    const sbW = 540, sbH = 48, sbX = (w - sbW) * 0.5, sbY = 278;
+    ctx.save();
+    ctx.shadowColor = 'rgba(32, 33, 36, 0.16)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(sbX, sbY, sbW, sbH, 24);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#dfe1e5';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(sbX, sbY, sbW, sbH, 24);
+    ctx.stroke();
+
+    // Magnifying glass icon (left)
+    ctx.strokeStyle = '#9aa0a6';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(sbX + 26, sbY + 23, 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sbX + 31, sbY + 28); ctx.lineTo(sbX + 36, sbY + 33); ctx.stroke();
+
+    // Subtle search prompt text
+    ctx.fillStyle = '#70757a';
+    ctx.font = '400 16px "Malgun Gothic", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText('Google 검색 또는 URL 입력', sbX + 50, sbY + 25);
+
+    // Mic & Lens icons (right)
+    ctx.fillStyle = '#4285F4';
+    ctx.beginPath(); ctx.roundRect(sbX + sbW - 62, sbY + 14, 6, 13, 3); ctx.fill();
+    ctx.strokeStyle = '#34A853'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sbX + sbW - 59, sbY + 24, 7, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = '#EA4335'; ctx.lineWidth = 2.2;
+    ctx.strokeRect(sbX + sbW - 34, sbY + 16, 15, 13);
+    ctx.fillStyle = '#4285F4';
+    ctx.beginPath(); ctx.arc(sbX + sbW - 26.5, sbY + 22.5, 3.2, 0, Math.PI * 2); ctx.fill();
+
+    // 6. Search Action Buttons
+    ctx.textAlign = 'center';
+    ctx.font = '500 14px "Malgun Gothic", sans-serif';
+    const drawBtn = (bx, bw, label) => {
+      ctx.fillStyle = '#f8f9fa';
+      ctx.beginPath(); ctx.roundRect(bx, 348, bw, 36, 6); ctx.fill();
+      ctx.strokeStyle = '#e8eaed'; ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#3c4043';
+      ctx.fillText(label, bx + bw * 0.5, 366);
+    };
+    drawBtn(w * 0.5 - 154, 138, 'Google 검색');
+    drawBtn(w * 0.5 + 10, 154, "I'm Feeling Lucky");
+
+    // 7. Clean Windows 11-style Bottom Taskbar
+    ctx.fillStyle = '#eef3f8';
+    ctx.fillRect(0, h - 38, w, 38);
+    ctx.fillStyle = '#d8e0e8';
+    ctx.fillRect(0, h - 38, w, 1);
+    // Centered taskbar icons
+    const iconCols = ['#0078d4', '#f25022', '#7fba00', '#ffb900', '#4285f4'];
+    iconCols.forEach((col, i) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(w * 0.5 - 76 + i * 32, h - 29, 20, 20, 4);
+      ctx.fill();
+    });
+  }, false);
   const texCardboard   = loadPhotoTex('cardboard',   [180, 146, 108, 255], false);
   const texHallwayView = loadPhotoTex('hallwayView', [220, 232, 242, 255], false);
+
+  // Powered-off sleek dark TV screen for non-4-1 classrooms
+  const texTVOff = makeCanvasTex(512, 288, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#181c22');
+    g.addColorStop(0.45, '#0f1216');
+    g.addColorStop(1, '#151920');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.12, 0); ctx.lineTo(w * 0.36, 0);
+    ctx.lineTo(w * 0.16, h); ctx.lineTo(0, h);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.75)';
+    ctx.beginPath(); ctx.arc(w - 18, h - 14, 3.2, 0, Math.PI * 2); ctx.fill();
+  }, false);
+
+  function formatRoomTitle(roomId) {
+    if (!roomId) return '4학년 1반';
+    const m = /^(\d+)-(\d+)$/.exec(roomId);
+    if (m) return `${m[1]}학년 ${m[2]}반`;
+    return roomId.replace(/(\D)(\d)/g, '$1 $2');
+  }
+
+  const genericBoardCache = new Map();
+  function getGenericFrontBoardTex(roomId) {
+    if (genericBoardCache.has(roomId)) return genericBoardCache.get(roomId);
+    const label = formatRoomTitle(roomId);
+    const tex = makeCanvasTex(2048, 512, (ctx, W, H) => {
+      const splitX = Math.round(W * 0.72);
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#1e4a38');
+      bg.addColorStop(0.5, '#1b4333');
+      bg.addColorStop(1, '#173a2c');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, splitX, H);
+
+      for (let i = 0; i < 4200; i++) {
+        const rx = ((i * 2654435761 + 17) >>> 0) % splitX;
+        const ry = ((i * 2246822519 + 53) >>> 0) % H;
+        ctx.fillStyle = (i & 1) ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.035)';
+        ctx.fillRect(rx, ry, 2, 2);
+      }
+      for (let k = 0; k < 4; k++) {
+        const cx = splitX * (0.18 + 0.22 * k), cy = H * (0.35 + (k % 2) * 0.25);
+        const rg = ctx.createRadialGradient(cx, cy, 12, cx, cy, 210);
+        rg.addColorStop(0, 'rgba(225,244,234,0.045)');
+        rg.addColorStop(1, 'rgba(225,244,234,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(0, 0, splitX, H);
+      }
+
+      // Crisp chalk classroom name centered on the blank chalkboard
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '700 108px "Malgun Gothic", "Noto Sans KR", sans-serif';
+      ctx.shadowColor = 'rgba(255,255,255,0.22)';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = 'rgba(244, 249, 246, 0.90)';
+      ctx.fillText(label, splitX * 0.5, H * 0.44);
+      ctx.strokeStyle = 'rgba(232, 244, 238, 0.42)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(splitX * 0.5 - 210, H * 0.58);
+      ctx.lineTo(splitX * 0.5 + 210, H * 0.58);
+      ctx.stroke();
+      ctx.restore();
+
+      // Walnut vertical divider between chalkboard and blank front bulletin board
+      ctx.fillStyle = '#5a3d28';
+      ctx.fillRect(splitX - 8, 0, 16, H);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(splitX + 8, 0, 6, H);
+
+      // Right: clean blank front bulletin board (warm ivory/linen pinboard)
+      const bX = splitX + 8, bW = W - bX;
+      const pinG = ctx.createLinearGradient(bX, 0, bX, H);
+      pinG.addColorStop(0, '#eae4d7');
+      pinG.addColorStop(1, '#dfd7c6');
+      ctx.fillStyle = pinG;
+      ctx.fillRect(bX, 0, bW, H);
+      ctx.fillStyle = 'rgba(120, 102, 78, 0.05)';
+      for (let y = 0; y < H; y += 6) ctx.fillRect(bX, y, bW, 1);
+      for (let x = bX; x < W; x += 6) ctx.fillRect(x, 0, 1, H);
+      ctx.strokeStyle = 'rgba(110, 86, 62, 0.35)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(bX + 14, 14, bW - 28, H - 28);
+    }, false);
+    genericBoardCache.set(roomId, tex);
+    return tex;
+  }
+
+  // Matching School Hallway Terrazzo Tile Floor Texture (speckled stone chips + brass divider strips)
+  const texTerrazzo = makeCanvasTex(512, 512, (ctx, w, h) => {
+    let seed = 1042;
+    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    ctx.fillStyle = '#9ea29c';
+    ctx.fillRect(0, 0, w, h);
+    // Subtle wax sheen mottling
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * w, y = rand() * h, r = 16 + rand() * 38;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(30,35,32,0.04)';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+    // Terrazzo stone aggregate chips
+    const chips = ['#4a4d49', '#676b66', '#b6bab4', '#dfddd5', '#cfc7b8', '#7d827c', '#373a37', '#ece9e0', '#8c9089'];
+    for (let i = 0; i < 5500; i++) {
+      const x = rand() * w, y = rand() * h;
+      const r = 0.8 + Math.pow(rand(), 2.0) * 4.8;
+      ctx.fillStyle = chips[Math.floor(rand() * chips.length)];
+      ctx.beginPath();
+      const sides = 4 + Math.floor(rand() * 3);
+      for (let s = 0; s < sides; s++) {
+        const ang = (s / sides) * Math.PI * 2 + rand() * 0.55;
+        const rad = r * (0.62 + rand() * 0.5);
+        const px = x + Math.cos(ang) * rad, py = y + Math.sin(ang) * rad;
+        if (s === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+    // Brass tile divider strips (2x2 tiles)
+    ctx.strokeStyle = 'rgba(42, 38, 32, 0.34)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.beginPath(); ctx.moveTo(256, 0); ctx.lineTo(256, h); ctx.moveTo(0, 256); ctx.lineTo(w, 256); ctx.stroke();
+    ctx.strokeStyle = 'rgba(168, 144, 100, 0.88)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.beginPath(); ctx.moveTo(256, 0); ctx.lineTo(256, h); ctx.moveTo(0, 256); ctx.lineTo(w, 256); ctx.stroke();
+  }, true);
 
   // Live Digital Wall Clock
   const clockCanvas = document.createElement('canvas');
@@ -1542,12 +1999,9 @@
     }
   }, true);
 
-  const texShadow = makeCanvasTex(256, 256, (ctx, w, h) => {
-    const g = ctx.createRadialGradient(w/2, h/2, 4, w/2, h/2, w/2);
-    g.addColorStop(0.00, 'rgba(0,0,0,0.62)');
-    g.addColorStop(0.32, 'rgba(0,0,0,0.38)');
-    g.addColorStop(0.68, 'rgba(0,0,0,0.12)');
-    g.addColorStop(1.00, 'rgba(0,0,0,0)');
+  const texShadow = makeCanvasTex(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w/2, h/2, 6, w/2, h/2, w/2);
+    g.addColorStop(0, 'rgba(0,0,0,0.46)'); g.addColorStop(0.55, 'rgba(0,0,0,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   }, false);
 
@@ -2475,10 +2929,10 @@
 
   // FLOOR & CEILING (Unstretched proportional UVs for 8.8m x 9.5m classroom!)
   addTexStatic(0, -0.04, 0, ROOM_W, 0.08, ROOM_D, texWoodFloor, {
-    uvScale: [4.2, 4.62], mat: [0.38, 0.0, 1.0, 0.44], bump: 0.20
+    uvScale: [4.2, 4.62], mat: [0.38, 0.0, 1.0, 0.42], bump: 0.22
   });
   addTexStatic(0, ROOM_H + 0.04, 0, ROOM_W, 0.08, ROOM_D, texCeiling, {
-    uvScale: [3.6, 3.89], color: [1.02, 1.01, 0.99, 1], mat: [0.94, 0.0, 1.0, 0.03], bump: 0.16
+    uvScale: [3.6, 3.89], color: [1.03, 1.03, 1.02, 1], mat: [0.93, 0.0, 1.0, 0.03], bump: 0.16
   });
   // Central structural ceiling beam + subtle perimeter crown molding
   addBoxMat(mbMatte, 0, ROOM_H - 0.08, 0.05, ROOM_W, 0.16, 0.36, [0.93, 0.93, 0.91, 1]);
@@ -2521,10 +2975,11 @@
   addBoxMat(mbGloss, 0, 1.125, -4.732, ROOM_W, 0.026, 0.024, chairRail); // clean chair-rail molding
   addBoxMat(mbMatte, 0, 0.045, -4.73, ROOM_W, 0.09, 0.025, baseWood);
 
-  // HD 2048px Front Chalkboard + 3D Walnut Outer Frame Molding
+  // HD 2048px Front Chalkboard + 3D Walnut Outer Frame Molding (matte slate finish)
   addTexStatic(0.15, 1.66, -3.84 - DZ, 5.65, 1.28, 0.06, texFrontBoard, {
-    mat: [0.86, 0.0, 1.0, 0.08], bump: 0.10, castShadow: true
+    mat: [0.88, 0.0, 1.0, 0.05], bump: 0.08, castShadow: true
   });
+  const frontBoardStatic = texturedStatic[texturedStatic.length - 1];
   const frameWood = [0.36, 0.24, 0.16, 1];
   addBoxMat(mbMatte, 0.15, 2.31, -3.82 - DZ, 5.71, 0.045, 0.085, frameWood, { castShadow: true });
   addBoxMat(mbMatte, -2.69, 1.66, -3.82 - DZ, 0.045, 1.32, 0.085, frameWood);
@@ -2544,13 +2999,14 @@
   addBoxMat(mbGloss, -2.95, 1.02, -3.845 - DZ, 0.31, 0.11, 0.02, [0.16, 0.62, 0.34, 1]);
   addBoxMat(mbGloss, -2.95, 0.90, -3.845 - DZ, 0.31, 0.11, 0.02, [0.88, 0.80, 0.18, 1]);
 
-  // Wall-Mounted TV (Monitor screen kept 100% untouched!)
+  // Wall-Mounted TV (Monitor screen kept 100% untouched for 4-1, powered-off for other rooms)
   addTexStatic(-2.65, 2.08, -3.48 - DZ, 1.62, 0.94, 0.06, null, {
     ry: 0.22, rx: 0.08, color: [0.12, 0.13, 0.15, 1], mat: [0.22, 0.1, 1, 0.55], castShadow: true
   });
   addTexStatic(-2.64, 2.08, -3.445 - DZ, 1.54, 0.86, 0.015, texTV, {
     ry: 0.22, rx: 0.08, mat: [0.12, 0.05, 0.4, 0.65]
   });
+  const tvScreenStatic = texturedStatic[texturedStatic.length - 1];
   mbMetal.addCylinder(-2.65, 2.52, -3.55 - DZ, 0.028, 0.028, 0.68, 10, [0.72, 0.74, 0.77, 1]);
 
   // Oak Wood-Grain Low Storage Cabinets under Chalkboard (ends cleanly before Tablet Cabinet & Air Purifier!)
@@ -2576,8 +3032,11 @@
   });
   addBoxMat(mbMatte, -3.48, 0.36, -2.28 - DZ, 0.05, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
   addBoxMat(mbMatte, -2.02, 0.36, -2.28 - DZ, 0.42, 0.70, 0.68, [0.74, 0.59, 0.41, 1], { castShadow: true });
-  // Teacher desk accessories
+  // Teacher desk accessories (PC monitor with Google Search screen!)
   addBoxMat(mbGloss, -2.65, 0.98, -2.08 - DZ, 0.56, 0.34, 0.035, [0.14, 0.15, 0.17, 1], { castShadow: true });
+  addTexStatic(-2.65, 0.98, -2.100 - DZ, 0.52, 0.30, 0.008, texTV, {
+    ry: Math.PI, mat: [0.12, 0.05, 0.4, 0.55]
+  });
   addBoxMat(mbGloss, -2.65, 0.78, -2.08 - DZ, 0.08, 0.10, 0.06, [0.18, 0.19, 0.21, 1]);
   addBoxMat(mbGloss, -2.65, 0.748, -2.32 - DZ, 0.40, 0.016, 0.14, [0.16, 0.17, 0.19, 1]);
   addBoxMat(mbGloss, -2.42, 0.98, -2.22 - DZ, 0.02, 0.46, 0.02, [0.14, 0.15, 0.17, 1]);
@@ -2613,9 +3072,9 @@
   addBoxMat(mbMatte, 0, 0.56, 4.74, ROOM_W, 1.12, 0.02, wallGreen);
   addBoxMat(mbGloss, 0, 1.125, 4.732, ROOM_W, 0.026, 0.024, chairRail);
   addBoxMat(mbMatte, 0, 0.045, 4.73, ROOM_W, 0.09, 0.025, baseWood);
-  // HD Rear Chalkboard + HD 3072px Checkered Blue/White Lockers + Birch Top!
-  addTexStatic(0.45, 1.72, 3.85 + DZ, 5.55, 1.22, 0.06, texBackBoard, { mat: [0.88, 0.0, 1.0, 0.07], bump: 0.10, castShadow: true });
-  addTexStatic(0.45, 0.45, 3.66 + DZ, 5.85, 0.90, 0.42, texLockers, { mat: [0.44, 0.0, 1.0, 0.30], bump: 0.14, collide: true, castShadow: true });
+  // HD Rear Chalkboard + HD 1568px Checkered Blue/White Lockers + Birch Top!
+  addTexStatic(0.45, 1.72, 3.85 + DZ, 5.55, 1.22, 0.06, texBackBoard, { mat: [0.52, 0.05, 1.0, 0.24], bump: 0.08, castShadow: true });
+  addTexStatic(0.45, 0.45, 3.66 + DZ, 5.85, 0.90, 0.42, texLockers, { mat: [0.38, 0.0, 1.0, 0.34], bump: 0.14, collide: true, castShadow: true });
   addBoxMat(mbMatte, 0.45, 0.908, 3.66 + DZ, 5.87, 0.024, 0.44, [0.85, 0.74, 0.59, 1]);
   // Oak Wood-Grain Tall Cleaning Cabinet + Handles + Spray Bottle
   addTexStatic(-3.65, 0.78, 3.60 + DZ, 0.96, 1.56, 0.48, texOakWood, {
@@ -2683,10 +3142,79 @@
   addTexStatic(4.310, 1.56, 0.02, 0.01, 0.58, 0.32, null, { color: [0.84, 0.90, 0.94, 1], mat: [0.04, 0.92, 0.3, 1.35] });
 
   const doorOak = [0.69, 0.52, 0.36, 1], doorTrim = [0.56, 0.41, 0.27, 1];
+  const DOOR_LEAF_W = 1.14;
+  const CORRIDOR_DOORS = [
+    {
+      id: 'front', name: '앞문',
+      zMin: -3.89, zMax: -3.89 + DOOR_LEAF_W,
+      zClosed: -3.89 + DOOR_LEAF_W * 0.5,
+      slideDir: 1, slideMax: 1.06,
+      open: 0.0, target: 0.0,
+      handleOffZ: -0.31,
+      elWrap: document.getElementById('doorLabelFront'),
+      elMain: document.getElementById('doorBtnFrontMain'),
+      elClose: document.getElementById('doorBtnFrontClose')
+    },
+    {
+      id: 'back', name: '뒷문',
+      zMin: 3.89 - DOOR_LEAF_W, zMax: 3.89,
+      zClosed: 3.89 - DOOR_LEAF_W * 0.5,
+      slideDir: -1, slideMax: 1.06,
+      open: 0.0, target: 0.0,
+      handleOffZ: 0.31,
+      elWrap: document.getElementById('doorLabelBack'),
+      elMain: document.getElementById('doorBtnBackMain'),
+      elClose: document.getElementById('doorBtnBackClose')
+    }
+  ];
+
+  // Build reusable animated sliding door leaf geometry (local center x=0, y=0 at floor, z=0)
+  const corridorDoorParts = (() => {
+    const fB = new MeshBuilder();
+    const gB = new MeshBuilder();
+    const mFront = new MeshBuilder();
+    const mBack = new MeshBuilder();
+    const w = DOOR_LEAF_W;
+    // Outer vertical stiles & top/mid/bottom rails
+    fB.addBox(0, 1.09, -w * 0.5 + 0.035, 0.068, 2.16, 0.070, doorTrim);
+    fB.addBox(0, 1.09,  w * 0.5 - 0.035, 0.068, 2.16, 0.070, doorTrim);
+    fB.addBox(0, 2.14,  0,               0.068, 0.065, w,    doorTrim);
+    fB.addBox(0, 1.15,  0,               0.068, 0.055, w,    doorTrim);
+    fB.addBox(0, 0.04,  0,               0.068, 0.060, w,    doorTrim);
+    // 3 horizontal moldings on lower wood panel + center vertical window mullion
+    for (const gy of [0.28, 0.58, 0.88]) {
+      fB.addBox(-0.036, gy, 0, 0.012, 0.022, w - 0.12, doorTrim);
+    }
+    fB.addBox(0, 1.66, 0, 0.055, 1.00, 0.048, doorOak);
+
+    // Mid frosted privacy glass + upper clear glass
+    gB.addBox(0.004, 1.44, 0, 0.018, 0.46, w - 0.12, [0.92, 0.95, 0.97, 0.76]);
+    gB.addBox(0.004, 1.90, 0, 0.018, 0.46, w - 0.12, [0.84, 0.91, 0.96, 0.26]);
+
+    // Brushed stainless vertical tubular pull handles (both inside & outside of leaf)
+    const addHandle = (mb, hz) => {
+      mb.addBox(-0.055, 0.95, hz, 0.020, 0.34, 0.020, [0.78, 0.80, 0.83, 1]);
+      mb.addBox(-0.035, 1.09, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
+      mb.addBox(-0.035, 0.81, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
+      mb.addBox( 0.055, 0.95, hz, 0.020, 0.34, 0.020, [0.78, 0.80, 0.83, 1]);
+      mb.addBox( 0.035, 1.09, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
+      mb.addBox( 0.035, 0.81, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
+    };
+    addHandle(mFront, -0.31);
+    addHandle(mBack,   0.31);
+
+    return {
+      frame: fB.build(),
+      glass: gB.build(),
+      metalFront: mFront.build(),
+      metalBack: mBack.build()
+    };
+  })();
+
   function buildCorridorBay(zMin, zMax, doorSide) {
     const zCenter = (zMin + zMax) * 0.5;
-    const span = zMax - zMin; // ~3.53m naturally divided into 6 crisp ~0.59m glass/wood divisions!
-    const half = span * 0.5;
+    const span = zMax - zMin;
+    // Outer frame + floor track + upper transom span full bay width
     addBoxMat(mbMatte, 4.42, 2.18, zCenter, 0.10, 0.08, span + 0.04, doorTrim);
     addBoxMat(mbMatte, 4.42, 2.66, zCenter, 0.10, 0.07, span + 0.04, doorTrim);
     addBoxMat(mbMatte, 4.42, 1.35, zMin, 0.10, 2.68, 0.08, doorTrim);
@@ -2697,59 +3225,118 @@
     for (let k = 1; k <= 4; k++) {
       addBoxMat(mbMatte, 4.42, 2.42, zMin + (span * k) / 5, 0.06, 0.44, 0.05, doorTrim);
     }
-    // Warm oak wood-grain lower sliding door & partition panels (proportional UV!)
-    addTexStatic(4.41, 0.58, zCenter, 0.07, 1.16, span - 0.06, texOakWood, {
-      uvScale: [2.85, 1.2], color: [0.92, 0.82, 0.70, 1], mat: [0.58, 0, 1, 0.16], bump: 0.14, castShadow: true
+
+    // Static corridor window partition ONLY (doorway opening left completely clear for animated sliding leaf!)
+    const doorSeamZ = doorSide < 0 ? (zMin + DOOR_LEAF_W) : (zMax - DOOR_LEAF_W);
+    const winMin = doorSide < 0 ? doorSeamZ : zMin;
+    const winMax = doorSide < 0 ? zMax : doorSeamZ;
+    const winSpan = winMax - winMin;
+    const winCenter = (winMin + winMax) * 0.5;
+
+    // Vertical jamb post separating sliding doorway from fixed corridor window bay
+    addBoxMat(mbMatte, 4.435, 1.09, doorSeamZ, 0.065, 2.16, 0.065, doorTrim);
+    // Warm oak wood-grain lower partition panel (window portion only)
+    addTexStatic(4.43, 0.58, winCenter, 0.065, 1.16, winSpan - 0.04, texOakWood, {
+      uvScale: [1.95, 1.2], color: [0.92, 0.82, 0.70, 1], mat: [0.58, 0, 1, 0.16], bump: 0.14, castShadow: true
     });
-    // Vertical sliding door seam separating ~1.12m door leaf from corridor window bay
-    const doorSeamZ = doorSide < 0 ? (zMin + 1.14) : (zMax - 1.14);
-    addBoxMat(mbMatte, 4.395, 1.09, doorSeamZ, 0.09, 2.16, 0.065, doorTrim);
-    for (let gy of [0.28, 0.58, 0.88]) addBoxMat(mbMatte, 4.37, gy, zCenter, 0.012, 0.022, span - 0.10, doorTrim);
-    // Mid frosted + upper clear corridor window glass
-    addBoxMat(mbGlass, 4.43, 1.44, zCenter, 0.02, 0.46, span - 0.08, [0.92, 0.95, 0.97, 0.76]);
-    addBoxMat(mbGlass, 4.43, 1.90, zCenter, 0.02, 0.46, span - 0.08, [0.84, 0.91, 0.96, 0.26]);
-    // Classroom corridor notices taped neatly to window panes
-    addBoxMat(mbMatte, 4.415, 1.46, zCenter - 0.85, 0.008, 0.34, 0.26, [0.95, 0.92, 0.68, 1]);
-    addBoxMat(mbMatte, 4.415, 1.48, zCenter + 0.82, 0.008, 0.36, 0.28, [0.95, 0.96, 0.98, 1]);
-    // 5 evenly-spaced vertical oak mullions (6 balanced ~0.59m window panes, zero stretching!)
-    for (let k = 1; k <= 5; k++) {
-      addBoxMat(mbMatte, 4.41, 1.66, zMin + (span * k) / 6, 0.06, 1.02, 0.055, doorOak);
+    for (let gy of [0.28, 0.58, 0.88]) addBoxMat(mbMatte, 4.392, gy, winCenter, 0.012, 0.022, winSpan - 0.08, doorTrim);
+    // Mid frosted + upper clear corridor window glass (window portion only)
+    addBoxMat(mbGlass, 4.44, 1.44, winCenter, 0.02, 0.46, winSpan - 0.06, [0.92, 0.95, 0.97, 0.76]);
+    addBoxMat(mbGlass, 4.44, 1.90, winCenter, 0.02, 0.46, winSpan - 0.06, [0.84, 0.91, 0.96, 0.26]);
+    // Classroom corridor notices taped neatly to fixed window panes
+    addBoxMat(mbMatte, 4.425, 1.46, winCenter - 0.52, 0.008, 0.34, 0.26, [0.95, 0.92, 0.68, 1]);
+    addBoxMat(mbMatte, 4.425, 1.48, winCenter + 0.52, 0.008, 0.36, 0.28, [0.95, 0.96, 0.98, 1]);
+    // 3 evenly-spaced vertical oak mullions across the fixed window partition (4 balanced panes)
+    for (let k = 1; k <= 3; k++) {
+      addBoxMat(mbMatte, 4.43, 1.66, winMin + (winSpan * k) / 4, 0.055, 1.02, 0.052, doorOak);
     }
-    // Brushed metallic vertical tubular sliding door handle near outer edge of door leaf
-    const hz = doorSide < 0 ? (zMin + 0.26) : (zMax - 0.26);
-    addBoxMat(mbMetal, 4.345, 0.95, hz, 0.020, 0.34, 0.020, [0.78, 0.80, 0.83, 1]);
-    addBoxMat(mbMetal, 4.365, 1.09, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
-    addBoxMat(mbMetal, 4.365, 0.81, hz, 0.045, 0.018, 0.022, [0.72, 0.74, 0.77, 1]);
   }
   buildCorridorBay(-3.89, -0.24, -1);
   buildCorridorBay( 0.28,  3.89,  1);
 
-  // HD Real Photo Hallway Exterior View spanning full 9.5m corridor length!
-  addBoxMat(mbMatte, 5.65, -0.02, 0, 2.4, 0.04, 10.0, [0.80, 0.81, 0.80, 1]);
-  addBoxMat(mbMatte, 5.65, 2.82, 0, 2.4, 0.08, 10.0, [0.92, 0.93, 0.94, 1]);
-  addTexStatic(6.65, 1.72, 0, 0.06, 2.2, 9.8, texHallwayView, { mat: [0.8, 0, 0, 0.1] });
-  addTexStatic(5.65, 2.75, -2.3, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addTexStatic(5.65, 2.75,  2.3, 0.4, 0.03, 1.5, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
-  addBoxMat(mbMatte, 5.15, 2.74, 0, 0.075, 0.075, 9.6, [0.24, 0.44, 0.68, 1]);
+  // Realistic 3D School Hallway Right Outside 4-1 Doors (matching hallway.html terrazzo floor, mint wall & oak cubbies!)
+  const hwBaseCol = [0.34, 0.36, 0.35, 1];
+  const hwMintCol = [0.64, 0.78, 0.72, 1];
+  const hwWhiteCol = [0.92, 0.93, 0.94, 1];
+  // Continuous terrazzo tile floor spanning 2.95m width x 22m length, flush with classroom threshold!
+  addTexStatic(5.88, -0.015, 0, 2.96, 0.03, 22.0, texTerrazzo, {
+    uvScale: [2.2, 16.0], color: [0.96, 0.96, 0.94, 1], mat: [0.32, 0.05, 0.85, 0.52], bump: 0.08
+  });
+  // Acoustic ceiling spanning full 22m corridor + overhead LED light fixtures
+  addTexStatic(5.88, 2.86, 0, 2.96, 0.06, 22.0, texCeiling, {
+    uvScale: [3.2, 22.0], color: [0.96, 0.97, 0.98, 1], mat: [0.88, 0, 0.6, 0.06]
+  });
+  for (const lz of [-8.2, -4.4, -0.8, 2.8, 6.4, 9.8]) {
+    addTexStatic(5.84, 2.815, lz, 0.36, 0.028, 1.35, null, { color: [0.98, 0.99, 1.0, 1], emissive: true });
+  }
+  // Blue overhead conduit beam along corridor ceiling
+  addBoxMat(mbMatte, 5.05, 2.78, 0, 0.075, 0.075, 22.0, [0.24, 0.44, 0.68, 1]);
 
-  // Tall Oak Cabinet + Mini Basketball Hoop (3D Woven Net!) + Sculpted Cowboy Hat
+  // Opposite Hallway Wall (x = 7.32, matching HALL_W = 2.8m) — baseboard + mint lower wall + oak shoe cubby shelf + seamless window view!
+  addBoxMat(mbMatte, 7.34, 0.065, 0, 0.08, 0.13, 22.0, hwBaseCol);
+  addBoxMat(mbMatte, 7.34, 0.72,  0, 0.08, 1.20, 22.0, hwMintCol);
+  addBoxMat(mbMatte, 7.34, 2.72,  0, 0.08, 0.28, 22.0, hwWhiteCol);
+  // Warm oak wooden shoe-cubby ledge under opposite hallway windows (matches hallway.html!)
+  addTexStatic(7.14, 0.43, 0, 0.34, 0.86, 11.2, texOakWood, {
+    uvScale: [4.5, 1.1], color: [0.84, 0.68, 0.50, 1], mat: [0.56, 0, 0.9, 0.18], bump: 0.12
+  });
+  addBoxMat(mbMatte, 7.12, 0.875, 0, 0.40, 0.038, 11.3, [0.62, 0.45, 0.30, 1]); // wooden cubby sill top
+  for (let cz = -4.8; cz <= 4.8; cz += 0.96) {
+    addBoxMat(mbMatte, 6.96, 0.43, cz, 0.03, 0.80, 0.04, [0.54, 0.38, 0.24, 1]); // cubby vertical dividers
+  }
+  // Crisp 3D Hallway Exterior Windows (replaces blurry low-res photo with real 3D PVC frames, mullions & sunlit sky!)
+  const hwPvc = [0.94, 0.95, 0.96, 1];
+  // Top & bottom PVC window frame rails + upper transom rail along opposite hallway wall (x = 7.28)
+  addBoxMat(mbGloss, 7.26, 0.92,  0, 0.09, 0.06, 11.2, hwPvc);
+  addBoxMat(mbGloss, 7.26, 2.58,  0, 0.09, 0.06, 11.2, hwPvc);
+  addBoxMat(mbGloss, 7.26, 2.18,  0, 0.07, 0.045, 11.2, hwPvc);
+  // Crisp structural white wall pillars between window bays + vertical PVC window mullions
+  for (const pz of [-5.5, -1.85, 1.85, 5.5]) {
+    addBoxMat(mbMatte, 7.28, 1.75, pz, 0.14, 1.76, 0.34, hwWhiteCol);
+  }
+  for (let mz = -4.6; mz <= 4.6; mz += 0.92) {
+    if (Math.abs(Math.abs(mz) - 1.85) < 0.25) continue;
+    addBoxMat(mbGloss, 7.26, 1.75, mz, 0.06, 1.66, 0.048, hwPvc);
+  }
+  // Crisp translucent window glass + high-resolution bright sky & clouds behind windows
+  addBoxMat(mbGlass, 7.29, 1.75, 0, 0.015, 1.64, 11.0, [0.86, 0.93, 0.98, 0.22]);
+  addTexStatic(8.65, 1.95, 0, 0.06, 4.2, 18.0, texSkyDay, { emissive: 2, mat: [1, 0, 0, 0] });
+  // Extended hallway walls beyond the window bay (-Z and +Z) so looking down the corridor has realistic depth
+  for (const ez of [-8.2, 8.2]) {
+    addBoxMat(mbMatte, 7.32, 1.98, ez, 0.10, 1.46, 5.4, hwWhiteCol);
+    // Classroom-side continuation wall (x = 4.48) beyond 4-1
+    addBoxMat(mbMatte, 4.48, 0.065, ez, 0.10, 0.13, 6.8, hwBaseCol);
+    addBoxMat(mbMatte, 4.48, 0.72,  ez, 0.10, 1.20, 6.8, hwMintCol);
+    addBoxMat(mbMatte, 4.48, 2.08,  ez, 0.10, 1.56, 6.8, hwWhiteCol);
+  }
+  // Soft far corridor end caps so no sky bleeds at corridor ends
+  for (const capZ of [-11.0, 11.0]) {
+    addBoxMat(mbMatte, 5.88, 0.66, capZ, 3.0, 1.32, 0.12, hwMintCol);
+    addBoxMat(mbMatte, 5.88, 2.08, capZ, 3.0, 1.56, 0.12, hwWhiteCol);
+  }
+
+  // Tall Oak Cabinet (all rooms) + Mini Basketball Hoop & Cowboy Hat (4-1 classroom only!)
   const hoopZ = -0.64;
   addTexStatic(4.10, 1.02, hoopZ, 0.56, 2.04, 0.62, texOakWood, {
     uvScale: [1.0, 2.4], color: [0.96, 0.88, 0.76, 1], mat: [0.56, 0, 1, 0.18], bump: 0.12, collide: true, castShadow: true
   });
   addBoxMat(mbGloss, 4.12, 1.02, hoopZ, 0.52, 2.02, 0.64, [0.22, 0.23, 0.25, 1]);
-  addBoxMat(mbGloss, 3.80, 1.72, hoopZ, 0.025, 0.34, 0.46, [0.94, 0.95, 0.96, 1], { castShadow: true });
-  addBoxMat(mbGloss, 3.785, 1.72, hoopZ, 0.01, 0.16, 0.22, [0.15, 0.16, 0.18, 1]);
+
+  const mbHoop41Gloss = new MeshBuilder();
+  const mbHoop41Matte = new MeshBuilder();
+  mbHoop41Gloss.addBox(3.80, 1.72, hoopZ, 0.025, 0.34, 0.46, [0.94, 0.95, 0.96, 1]);
+  mbHoop41Gloss.addBox(3.785, 1.72, hoopZ, 0.01, 0.16, 0.22, [0.15, 0.16, 0.18, 1]);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const rx = 3.66 + Math.cos(a) * 0.11, rz = hoopZ + Math.sin(a) * 0.11;
-    addBoxMat(mbGloss, rx, 1.59, rz, 0.024, 0.018, 0.055, [0.88, 0.26, 0.16, 1]);
-    addTransformedBox(mbGloss, 3.66 + Math.cos(a)*0.09, 1.48, hoopZ + Math.sin(a)*0.09, 0.008, 0.21, 0.008, a, 0.22, i%2===0 ? [0.95,0.95,0.95,1] : [0.84,0.22,0.22,1]);
+    mbHoop41Gloss.addBox(rx, 1.59, rz, 0.024, 0.018, 0.055, [0.88, 0.26, 0.16, 1]);
+    addTransformedBox(mbHoop41Gloss, 3.66 + Math.cos(a)*0.09, 1.48, hoopZ + Math.sin(a)*0.09, 0.008, 0.21, 0.008, a, 0.22, i%2===0 ? [0.95,0.95,0.95,1] : [0.84,0.22,0.22,1]);
   }
-  mbMatte.addCylinder(4.10, 2.055, hoopZ, 0.26, 0.28, 0.026, 16, [0.24, 0.19, 0.16, 1]);
-  mbMatte.addCylinder(4.10, 2.085, hoopZ, 0.145, 0.148, 0.024, 16, [0.14, 0.10, 0.08, 1]);
-  mbMatte.addCylinder(4.10, 2.14,  hoopZ, 0.105, 0.142, 0.12, 16, [0.22, 0.17, 0.14, 1]);
-
+  mbHoop41Matte.addCylinder(4.10, 2.055, hoopZ, 0.26, 0.28, 0.026, 16, [0.24, 0.19, 0.16, 1]);
+  mbHoop41Matte.addCylinder(4.10, 2.085, hoopZ, 0.145, 0.148, 0.024, 16, [0.14, 0.10, 0.08, 1]);
+  mbHoop41Matte.addCylinder(4.10, 2.14,  hoopZ, 0.105, 0.142, 0.12, 16, [0.22, 0.17, 0.14, 1]);
+  const hoop41GlossVAO = mbHoop41Gloss.build();
+  const hoop41MatteVAO = mbHoop41Matte.build();
 
   const staticMatteVAO = mbMatte.build(), staticGlossVAO = mbGloss.build();
   const staticMetalVAO = mbMetal.build(), staticGlassVAO = mbGlass.build(), staticShadowVAO = mbShadowOnly.build();
@@ -2832,6 +3419,9 @@
     createMovable('chair', dx - ux * seatGap, dz - uz * seatGap, ry);
   }
 
+  let currentRoomId = '4-1';
+  const roomStates = new Map();
+
   function setupLayout(preset = 'default') {
     movables.length = 0;
     selectedObj = null;
@@ -2842,20 +3432,20 @@
     // Core classroom fixtures (spacious 9.5m depth proportions!)
     createMovable('lectern', 0.22, -3.33, 0);
     createMovable('officeChair', -2.75, -3.74, 0.25);
-    createMovable('bin', 4.16, 2.75, -Math.PI/2, { tex: texBinGreen, label: '초록 분리수거함' });
-    createMovable('bin', 4.16, 3.13, -Math.PI/2, { tex: texBinOrange, label: '주황 분리수거함' });
-    createMovable('bin', 4.16, 3.51, -Math.PI/2, { tex: texBinBlue, label: '파랑 분리수거함' });
+    createMovable('bin', 4.14, 1.90, -Math.PI/2, { tex: texBinGreen, label: '초록 분리수거함' });
+    createMovable('bin', 4.14, 2.22, -Math.PI/2, { tex: texBinOrange, label: '주황 분리수거함' });
+    createMovable('bin', 4.14, 2.54, -Math.PI/2, { tex: texBinBlue, label: '파랑 분리수거함' });
 
     // Front-wall & side interactive fixtures (Tablet Charging Cabinet + Air Purifier!)
     createMovable('blueBoard', -0.82, -4.16, 0);
     createMovable('smallBox', 0.05, -4.02, 0, { size: [0.50, 0.52, 0.34], color: [0.76, 0.62, 0.46, 1], label: '앞 종이박스' });
     createMovable('teacherStool', 0.92, -3.98, 0);
-    createMovable('tree', 1.62, -4.16, 0);
+    if (currentRoomId === '4-1') createMovable('tree', 1.62, -4.16, 0);
     createMovable('tabletCabinet', 2.30, -4.38, 0);
     createMovable('airPurifier', 2.92, -4.44, 0);
     createMovable('smallBox', -4.14,  1.05, 0, { size: [0.38, 0.40, 0.55], color: [0.72, 0.58, 0.42, 1], label: '창가 박스 1' });
     createMovable('smallBox', -4.14, -0.95, 0, { size: [0.36, 0.36, 0.48], color: [0.78, 0.63, 0.46, 1], label: '창가 박스 2' });
-    createMovable('cardboardBox', 4.06, -1.36, 0);
+    if (currentRoomId === '4-1') createMovable('cardboardBox', 4.06, -1.36, 0);
     createMovable('bookshelf', 4.14, 1.25, 0);
     createMovable('mop', -4.08, 3.90, 0);
     createMovable('broom', -4.22, 4.08, 0);
@@ -3240,29 +3830,62 @@
     const linDamp = Math.exp(-8.5 * dt), angDamp = Math.exp(-9.0 * dt);
     let maxSlideSpeed = 0;
 
+    let anyActive = !!draggedObj || !!(selectedObj && keys['KeyR']);
     for (const m of movables) {
-      m.x += m.vx * dt; m.z += m.vz * dt; m.angle += m.omega * dt;
-      m.vx *= linDamp; m.vz *= linDamp; m.omega *= angDamp;
-      m.vTiltX += (-95 * m.tiltX - 14 * m.vTiltX) * dt;
-      m.vTiltZ += (-95 * m.tiltZ - 14 * m.vTiltZ) * dt;
-      m.tiltX = Math.max(-0.14, Math.min(0.14, m.tiltX + m.vTiltX * dt));
-      m.tiltZ = Math.max(-0.14, Math.min(0.14, m.tiltZ + m.vTiltZ * dt));
-
-      const sp = Math.hypot(m.vx, m.vz);
-      if (sp > maxSlideSpeed) maxSlideSpeed = sp;
-      if (sp < 0.002) { m.vx = 0; m.vz = 0; }
-      if (Math.abs(m.omega) < 0.002) m.omega = 0;
+      if (m.vx !== 0 || m.vz !== 0 || m.omega !== 0) {
+        m.x += m.vx * dt; m.z += m.vz * dt; m.angle += m.omega * dt;
+        m.vx *= linDamp; m.vz *= linDamp; m.omega *= angDamp;
+        const sp = Math.hypot(m.vx, m.vz);
+        if (sp > maxSlideSpeed) maxSlideSpeed = sp;
+        if (sp < 0.002) { m.vx = 0; m.vz = 0; }
+        if (Math.abs(m.omega) < 0.002) m.omega = 0;
+        if (m.vx !== 0 || m.vz !== 0 || m.omega !== 0) anyActive = true;
+      }
+      if (m.tiltX !== 0 || m.tiltZ !== 0 || m.vTiltX !== 0 || m.vTiltZ !== 0) {
+        m.vTiltX += (-95 * m.tiltX - 14 * m.vTiltX) * dt;
+        m.vTiltZ += (-95 * m.tiltZ - 14 * m.vTiltZ) * dt;
+        m.tiltX = Math.max(-0.14, Math.min(0.14, m.tiltX + m.vTiltX * dt));
+        m.tiltZ = Math.max(-0.14, Math.min(0.14, m.tiltZ + m.vTiltZ * dt));
+        if (Math.abs(m.tiltX) < 0.0005 && Math.abs(m.vTiltX) < 0.002) { m.tiltX = 0; m.vTiltX = 0; }
+        if (Math.abs(m.tiltZ) < 0.0005 && Math.abs(m.vTiltZ) < 0.002) { m.tiltZ = 0; m.vTiltZ = 0; }
+      }
     }
 
-    for (let iter = 0; iter < 4; iter++) {
+    // Player-to-object broadphase: only test furniture within immediate reach of the player
+    const walkCheckRadiusSq = 2.25; // 1.5m radius
+    if (mode === 'walk') {
+      for (const m of movables) {
+        const dx = player.x - m.x, dz = player.z - m.z;
+        if (dx * dx + dz * dz > walkCheckRadiusSq) continue;
+        const c = Math.cos(m.angle), s = Math.sin(m.angle);
+        const lx = dx*c - dz*s, lz = dx*s + dz*c;
+        const clx = Math.max(-m.hw, Math.min(m.hw, lx)), clz = Math.max(-m.hd, Math.min(m.hd, lz));
+        const dlx = lx - clx, dlz = lz - clz, dist = Math.hypot(dlx, dlz);
+        if (dist < player.radius) {
+          anyActive = true;
+          const nxL = dist > 1e-4 ? dlx/dist : 0, nzL = dist > 1e-4 ? dlz/dist : 1;
+          const nx = nxL*c + nzL*s, nz = -nxL*s + nzL*c, ov = player.radius - dist;
+          const pw = Math.min(0.88, 7.5 / (m.mass + 4.0));
+          m.x -= nx*ov*pw; m.z -= nz*ov*pw;
+          player.x += nx*ov*(1-pw); player.z += nz*ov*(1-pw);
+          const boost = shovePressed ? 3.8 : 1.75;
+          const dvx = -nx * boost * (10 / (m.mass + 5)), dvz = -nz * boost * (10 / (m.mass + 5));
+          m.vx += dvx; m.vz += dvz;
+          applyWobble(m, dvx * 0.45, dvz * 0.45);
+          m.omega += (clx*nzL - clz*nxL) * 7.5 * dt;
+        }
+      }
+    }
+
+    const iters = anyActive ? 3 : 0;
+    for (let iter = 0; iter < iters; iter++) {
       for (let i = 0; i < movables.length; i++) {
         const a = movables[i];
-        const aMoving = (a.vx !== 0 || a.vz !== 0 || a === draggedObj);
+        const aMoving = (a.vx !== 0 || a.vz !== 0 || a.omega !== 0 || a === draggedObj);
         const rA = Math.max(a.hw, a.hd);
         for (let j = i + 1; j < movables.length; j++) {
           const b = movables[j];
-          // Broadphase sleep skip: stationary pairs don't need OBB checks!
-          if (!aMoving && b.vx === 0 && b.vz === 0 && b !== draggedObj) continue;
+          if (!aMoving && b.vx === 0 && b.vz === 0 && b.omega === 0 && b !== draggedObj) continue;
           const maxR = rA + Math.max(b.hw, b.hd) + 0.35;
           if (Math.abs(a.x - b.x) > maxR || Math.abs(a.z - b.z) > maxR) continue;
           const hit = satOBB(a, b);
@@ -3303,11 +3926,12 @@
         if (m.z < -ROOM_D/2 + ez) { m.z = -ROOM_D/2 + ez; if (m.vz < 0) m.vz = 0; }
         if (m.z >  ROOM_D/2 - ez) { m.z =  ROOM_D/2 - ez; if (m.vz > 0) m.vz = 0; }
       }
-      if (mode === 'walk') {
+    }
+    if (mode === 'walk') {
+      if (anyActive) {
         for (const m of movables) {
           const dx = player.x - m.x, dz = player.z - m.z;
-          // Fast radius broadphase: only test push collisions within 1.5m of player!
-          if (dx * dx + dz * dz > 2.25) continue;
+          if (dx * dx + dz * dz > walkCheckRadiusSq) continue;
           const c = Math.cos(m.angle), s = Math.sin(m.angle);
           const lx = dx*c - dz*s, lz = dx*s + dz*c;
           const clx = Math.max(-m.hw, Math.min(m.hw, lx)), clz = Math.max(-m.hd, Math.min(m.hd, lz));
@@ -3315,16 +3939,10 @@
           if (dist < player.radius) {
             const nxL = dist > 1e-4 ? dlx/dist : 0, nzL = dist > 1e-4 ? dlz/dist : 1;
             const nx = nxL*c + nzL*s, nz = -nxL*s + nzL*c, ov = player.radius - dist;
-            const pw = Math.min(0.88, 7.5 / (m.mass + 4.0));
-            m.x -= nx*ov*pw; m.z -= nz*ov*pw;
-            player.x += nx*ov*(1-pw); player.z += nz*ov*(1-pw);
-            const boost = shovePressed ? 3.8 : 1.75;
-            const dvx = -nx * boost * (10 / (m.mass + 5)), dvz = -nz * boost * (10 / (m.mass + 5));
-            m.vx += dvx; m.vz += dvz;
-            applyWobble(m, dvx * 0.45, dvz * 0.45);
-            m.omega += (clx*nzL - clz*nxL) * 7.5 * dt;
+            player.x += nx * ov; player.z += nz * ov;
           }
         }
+      }
         for (const sc of staticColliders) {
           const clx = Math.max(sc.x-sc.hw, Math.min(sc.x+sc.hw, player.x));
           const clz = Math.max(sc.z-sc.hd, Math.min(sc.z+sc.hd, player.z));
@@ -3334,9 +3952,15 @@
             player.z += (dz/dist)*(player.radius - dist);
           }
         }
-        player.x = Math.max(-ROOM_W/2+0.34, Math.min(ROOM_W/2-0.34, player.x));
+        let maxPlayerX = ROOM_W / 2 - 0.34;
+        for (const d of CORRIDOR_DOORS) {
+          if (d.open > 0.62 && Math.abs(player.z - d.zClosed) < 0.44) {
+            maxPlayerX = ROOM_W / 2 + 0.62;
+            break;
+          }
+        }
+        player.x = Math.max(-ROOM_W/2+0.34, Math.min(maxPlayerX, player.x));
         player.z = Math.max(-ROOM_D/2+0.34, Math.min(ROOM_D/2-0.34, player.z));
-      }
     }
     updateSlideAudio(maxSlideSpeed);
   }
@@ -3346,8 +3970,8 @@
   // =========================================================================
   const MOODS = {
     day: {
-      sunDir: [-0.62, 0.72, -0.18], lightEye: [-5.2, 6.2, -1.6],
-      sunCol: [1.14, 1.04, 0.90], winCol: [1.02, 0.98, 0.92], ambTint: [1.0, 0.99, 0.97],
+      sunDir: [-0.45, 0.85, -0.22], lightEye: [-3.6, 7.2, -1.8],
+      sunCol: [1.00, 0.98, 0.94], winCol: [0.85, 0.92, 1.00], ambTint: [1.0, 1.0, 1.0],
       skyCol: [0.84, 0.88, 0.92]
     },
     sunset: {
@@ -3500,6 +4124,21 @@
     const inBackBay  = hz >=  0.30 && hz <=  3.77 && hy >= 1.00 && hy <= 2.62;
     const inCord     = hz >= -0.10 && hz <=  0.20 && hy >= 0.96 && hy <= 1.68;
     return inFrontBay || inBackBay || inCord;
+  }
+
+  function pickCorridorDoor(cx, cy) {
+    const ray = screenToRay(cx, cy);
+    if (Math.abs(ray.dir[0]) < 1e-5) return null;
+    const t = (4.38 - ray.origin[0]) / ray.dir[0];
+    if (t < 0.1 || t > 22) return null;
+    const hy = ray.origin[1] + ray.dir[1] * t;
+    const hz = ray.origin[2] + ray.dir[2] * t;
+    if (hy < 0.02 || hy > 2.20) return null;
+    for (const d of CORRIDOR_DOORS) {
+      const zCur = d.zClosed + d.slideDir * d.slideMax * d.open;
+      if (Math.abs(hz - zCur) <= DOOR_LEAF_W * 0.52) return d;
+    }
+    return null;
   }
 
   // Strictly raycast ONLY against valid solid vertical classroom wall surfaces!
@@ -3701,7 +4340,10 @@
     draggedObj = null;
     draggedWallItem = null;
     if (wasClick && e.target === canvas) {
-      if (!wallMode && pickBlinds(e.clientX, e.clientY)) {
+      const hitDoor = !wallMode ? pickCorridorDoor(e.clientX, e.clientY) : null;
+      if (hitDoor) {
+        toggleCorridorDoor(hitDoor);
+      } else if (!wallMode && pickBlinds(e.clientX, e.clientY)) {
         setBlindsTarget(blindsTarget < 0.5 ? 1.0 : 0.0);
       } else {
         selectMovable(null);
@@ -3736,6 +4378,21 @@
       e.preventDefault();
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
       if (!e.repeat) requestJump();
+    }
+    else if (e.code === 'KeyE' && !e.repeat) {
+      let bestDoor = CORRIDOR_DOORS[0], bestDist = Infinity;
+      for (const d of CORRIDOR_DOORS) {
+        const dist = Math.hypot(player.x - 4.35, player.z - d.zClosed);
+        if (dist < bestDist) { bestDist = dist; bestDoor = d; }
+      }
+      if (bestDoor) toggleCorridorDoor(bestDoor);
+    }
+    else if (e.code === 'KeyH' && !e.repeat) {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'TOGGLE_HUD' }, '*');
+      } else {
+        document.body.classList.toggle('hud-hidden');
+      }
     }
     else if (e.code === 'KeyV') setMode(mode === 'walk' ? 'orbit' : 'walk');
     else if (e.code === 'KeyB') setBlindsTarget(blindsTarget < 0.5 ? 1.0 : 0.0);
@@ -3827,7 +4484,12 @@
   document.getElementById('btnSelClear').onclick = () => selectMovable(null);
   document.getElementById('btnUndoDelete').onclick = () => undoLastDelete();
 
-  document.getElementById('moodSelect').onchange = (e) => { currentMood = e.target.value; updateLightVP(); shadowDirty = true; };
+  document.getElementById('moodSelect').onchange = (e) => {
+    currentMood = e.target.value; updateLightVP(); shadowDirty = true;
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'MOOD_CHANGED', mood: currentMood }, '*');
+    }
+  };
   document.getElementById('btnLights').onclick = (e) => { lightsOn = !lightsOn; e.currentTarget.textContent = lightsOn ? '💡 조명' : '🌑 소등'; };
   document.getElementById('btnFans').onclick = (e) => { fansOn = !fansOn; e.currentTarget.textContent = fansOn ? '🌀 선풍기' : '⏸ 선풍기'; };
   document.getElementById('btnFX').onclick = (e) => { enableFX = !enableFX; e.currentTarget.textContent = enableFX ? '✨ FX' : '◻️ 기본'; };
@@ -3944,8 +4606,301 @@
     }
   }
 
+  // =========================================================================
+  // 10B. Corridor Sliding Doors (앞문/뒷문), Sound, 3D Labels & Hallway Bridge
+  // =========================================================================
+  let sceneActive = true;
+  let rafScheduled = false;
+  let isTransitioningOut = false;
+  let exitWalkAnim = null;   // { door, t, dur, sx, sz, syaw, spitch }
+  let enterGlideAnim = null; // { t, dur, sx, ex, z, yaw }
+
+  function playDoorSlideSound(opening) {
+    if (!soundEnabled) return;
+    try {
+      ensureAudio();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const t = audioCtx.currentTime;
+      // Filtered wooden track rumble
+      const bufLen = Math.floor(audioCtx.sampleRate * 0.42);
+      const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) ch[i] = (Math.random() * 2 - 1);
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(opening ? 240 : 320, t);
+      bp.frequency.exponentialRampToValueAtTime(opening ? 460 : 180, t + 0.36);
+      bp.Q.value = 2.6;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.40);
+      src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+      src.start(t); src.stop(t + 0.42);
+      // Soft wooden stop thud
+      const osc = audioCtx.createOscillator();
+      const og = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(opening ? 125 : 95, t + 0.32);
+      osc.frequency.exponentialRampToValueAtTime(48, t + 0.44);
+      og.gain.setValueAtTime(0.0001, t + 0.32);
+      og.gain.linearRampToValueAtTime(0.12, t + 0.335);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+      osc.connect(og); og.connect(audioCtx.destination);
+      osc.start(t + 0.32); osc.stop(t + 0.47);
+    } catch (_) {}
+  }
+
+  function toggleCorridorDoor(door, forceTarget) {
+    if (!door) return;
+    const next = typeof forceTarget === 'number' ? forceTarget : (door.target < 0.5 ? 1.0 : 0.0);
+    if (Math.abs(next - door.target) < 0.01) return;
+    door.target = next;
+    playDoorSlideSound(next > 0.5);
+    shadowDirty = true;
+  }
+
+  function triggerExitToHallway(doorId) {
+    if (!(window.parent && window.parent !== window)) return;
+    if (isTransitioningOut) return;
+    isTransitioningOut = true;
+    for (const k in keys) keys[k] = false;
+    window.parent.postMessage({
+      type: 'EXIT_TO_HALLWAY',
+      room: currentRoomId,
+      door: doorId || 'front',
+      mood: currentMood
+    }, '*');
+  }
+
+  function startAutoWalkOut(door) {
+    if (!door || isTransitioningOut) return;
+    if (!(window.parent && window.parent !== window)) {
+      toggleCorridorDoor(door, 0.0);
+      return;
+    }
+    setMode('walk');
+    if (door.target < 0.5) toggleCorridorDoor(door, 1.0);
+    // Normalize yaw delta toward -PI/2 (facing +X corridor)
+    const targetYaw = -Math.PI * 0.5;
+    let dyaw = targetYaw - player.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    exitWalkAnim = {
+      door,
+      t: 0,
+      dur: 0.34,
+      sx: player.x,
+      sz: player.z,
+      syaw: player.yaw,
+      eyaw: player.yaw + dyaw,
+      spitch: player.pitch
+    };
+  }
+
+  // Bind 3D-projected door buttons
+  const isEmbeddedInHallway = (window.parent && window.parent !== window);
+  for (const d of CORRIDOR_DOORS) {
+    if (d.elWrap) d.elWrap.addEventListener('pointerdown', (e) => e.stopPropagation());
+    if (d.elMain) {
+      d.elMain.addEventListener('click', (e) => {
+        e.stopPropagation(); e.preventDefault();
+        ensureAudio();
+        if (d.open > 0.65) {
+          if (isEmbeddedInHallway) startAutoWalkOut(d);
+          else toggleCorridorDoor(d, 0.0);
+        } else {
+          toggleCorridorDoor(d, 1.0);
+        }
+      });
+    }
+    if (d.elClose) {
+      d.elClose.addEventListener('click', (e) => {
+        e.stopPropagation(); e.preventDefault();
+        ensureAudio();
+        toggleCorridorDoor(d, 0.0);
+      });
+    }
+  }
+
+  function updateDoorLabels(eye) {
+    const cssW = canvas.clientWidth, cssH = canvas.clientHeight;
+    const m = viewProjMat;
+    for (const d of CORRIDOR_DOORS) {
+      if (!d.elWrap) continue;
+      const hide = () => {
+        if (d._vis !== false) { d.elWrap.style.display = 'none'; d._vis = false; }
+      };
+      if (wallMode || isTransitioningOut || !sceneActive) { hide(); continue; }
+      const dist = Math.hypot(eye[0] - 4.35, eye[2] - d.zClosed);
+      if (dist > 8.5 || eye[0] > 4.45) { hide(); continue; }
+      const isOpen = d.open > 0.55;
+      const wx = 4.28, wy = 1.48, wz = d.zClosed;
+      const cx = m[0]*wx + m[4]*wy + m[8]*wz + m[12];
+      const cy = m[1]*wx + m[5]*wy + m[9]*wz + m[13];
+      const cz = m[2]*wx + m[6]*wy + m[10]*wz + m[14];
+      const cw = m[3]*wx + m[7]*wy + m[11]*wz + m[15];
+      if (cw <= 0.25) { hide(); continue; }
+      const nx = cx / cw, ny = cy / cw, nz = cz / cw;
+      if (nz < -1 || nz > 1 || nx < -0.92 || nx > 0.92 || ny < -0.82 || ny > 0.82) { hide(); continue; }
+      const sx = Math.round((nx * 0.5 + 0.5) * cssW);
+      const sy = Math.round((0.5 - ny * 0.5) * cssH);
+      if (sx < 74 || sx > cssW - 74 || sy < 74 || sy > cssH - 76) { hide(); continue; }
+      if (d._openState !== isOpen) {
+        d._openState = isOpen;
+        const lbl = d.elMain.querySelector('.door-label-text');
+        if (isOpen) {
+          if (isEmbeddedInHallway) {
+            if (lbl) lbl.textContent = '복도로 나가기';
+            d.elMain.firstElementChild.textContent = '🚶';
+            d.elMain.className = 'flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-sky-600/90 hover:bg-sky-500 text-white border border-white/60 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95';
+            if (d.elClose) d.elClose.style.display = 'inline-flex';
+          } else {
+            if (lbl) lbl.textContent = `${d.name} 닫기 [E]`;
+            d.elMain.firstElementChild.textContent = '🚪';
+            d.elMain.className = 'flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-800/85 hover:bg-slate-700 text-white border border-white/45 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95';
+            if (d.elClose) d.elClose.style.display = 'none';
+          }
+        } else {
+          if (lbl) lbl.textContent = `${d.name} 열기 [E]`;
+          d.elMain.firstElementChild.textContent = '🚪';
+          d.elMain.className = 'flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-700/85 hover:bg-emerald-600 text-white border border-white/50 backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.42)] text-xs sm:text-sm font-semibold tracking-tight whitespace-nowrap cursor-pointer transition-all duration-200 hover:scale-105 active:scale-95';
+          if (d.elClose) d.elClose.style.display = 'none';
+        }
+      }
+      if (d._vis !== true) { d.elWrap.style.display = 'flex'; d._vis = true; }
+      if (d._sx !== sx) { d.elWrap.style.left = sx + 'px'; d._sx = sx; }
+      if (d._sy !== sy) { d.elWrap.style.top = sy + 'px'; d._sy = sy; }
+    }
+  }
+
+  function scheduleNextFrame() {
+    if (!sceneActive || rafScheduled) return;
+    rafScheduled = true;
+    if (isSoftGPU) setTimeout(() => requestAnimationFrame(frame), 90);
+    else requestAnimationFrame(frame);
+  }
+
+  function switchClassroomRoom(nextRoomId) {
+    const targetId = nextRoomId || '4-1';
+    if (targetId === currentRoomId) return;
+
+    // Save outgoing room's furniture, wall stickers, and blinds state
+    roomStates.set(currentRoomId, {
+      movables: movables.slice(),
+      wallItems: wallItems.slice(),
+      deletedStack: deletedStack.slice(),
+      blindsOpen,
+      blindsTarget
+    });
+
+    currentRoomId = targetId;
+    const is41 = (currentRoomId === '4-1');
+
+    // Swap front chalkboard/bulletin board and TV screen textures
+    frontBoardStatic.tex = is41 ? texFrontBoard : getGenericFrontBoardTex(currentRoomId);
+    tvScreenStatic.tex = is41 ? texTV : texTVOff;
+
+    // Update top HUD title
+    const titleEl = document.getElementById('roomTitleText');
+    if (titleEl) titleEl.textContent = `${formatRoomTitle(currentRoomId)} 3D 교실`;
+
+    // Restore saved room state or initialize fresh room (without Christmas tree for non-4-1 rooms)
+    selectMovable(null);
+    selectWallItem(null);
+    const saved = roomStates.get(currentRoomId);
+    if (saved) {
+      movables.length = 0; movables.push(...saved.movables);
+      wallItems.length = 0; wallItems.push(...saved.wallItems);
+      deletedStack.length = 0; deletedStack.push(...saved.deletedStack);
+      blindsOpen = saved.blindsOpen;
+      blindsTarget = saved.blindsTarget;
+      const slider = document.getElementById('blindsSlider');
+      if (slider) slider.value = String(Math.round(blindsTarget * 100));
+      updateUndoUI();
+    } else {
+      wallItems.length = 0;
+      blindsOpen = 0.0;
+      blindsTarget = 0.0;
+      const slider = document.getElementById('blindsSlider');
+      if (slider) slider.value = '0';
+      setupLayout('default');
+    }
+    updateLightVP();
+    shadowDirty = true;
+  }
+
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'SET_ACTIVE') {
+      sceneActive = !!msg.active;
+      if (!sceneActive) {
+        for (const k in keys) keys[k] = false;
+        isPointerDown = false;
+        draggedObj = null;
+      } else {
+        isTransitioningOut = false;
+        exitWalkAnim = null;
+        lastTime = performance.now();
+        shadowDirty = true;
+        scheduleNextFrame();
+      }
+    } else if (msg.type === 'SET_HUD_VISIBLE') {
+      document.body.classList.toggle('hud-hidden', !msg.visible);
+    } else if (msg.type === 'SYNC_MOOD' && MOODS[msg.mood]) {
+      currentMood = msg.mood;
+      const ms = document.getElementById('moodSelect');
+      if (ms) ms.value = msg.mood;
+      updateLightVP();
+      shadowDirty = true;
+    } else if (msg.type === 'ENTER_FROM_HALLWAY') {
+      isTransitioningOut = false;
+      exitWalkAnim = null;
+      for (const k in keys) keys[k] = false;
+      if (msg.room) switchClassroomRoom(msg.room);
+      if (msg.mood && MOODS[msg.mood]) {
+        currentMood = msg.mood;
+        const ms = document.getElementById('moodSelect');
+        if (ms) ms.value = msg.mood;
+        updateLightVP();
+      }
+      setMode('walk');
+      const door = CORRIDOR_DOORS.find(d => d.id === msg.door) || CORRIDOR_DOORS[0];
+      // Close the other door and open the entered door
+      for (const d of CORRIDOR_DOORS) {
+        d.open = (d === door) ? 1.0 : 0.0;
+        d.target = (d === door) ? 1.0 : 0.0;
+      }
+      player.x = 3.92;
+      player.z = door.zClosed;
+      player.yaw = Math.PI * 0.5; // Facing -X (into classroom)
+      player.pitch = 0.0;
+      enterGlideAnim = { t: 0, dur: 0.40, sx: 3.92, ex: 3.22, z: door.zClosed, yaw: Math.PI * 0.5 };
+      shadowDirty = true;
+      sceneActive = true;
+      lastTime = performance.now();
+      frame(lastTime); // Render exact classroom doorway frame synchronously before iframe fades in!
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'CLASSROOM_FRAME_READY' }, '*');
+      }
+    } else if (msg.type === 'OPEN_DOOR') {
+      const door = CORRIDOR_DOORS.find(d => d.id === msg.door) || CORRIDOR_DOORS[0];
+      toggleCorridorDoor(door, 1.0);
+    }
+  });
+
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'CLASSROOM_READY' }, '*');
+  }
+
   let lastTime = performance.now();
+  const fanHeadMat = M4.create(), fanSpinMat = M4.create();
   function frame(now) {
+    rafScheduled = false;
+    if (!sceneActive) return;
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
     resize();
@@ -3958,28 +4913,77 @@
       shadowDirty = true;
     }
 
-    const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 4.2 : 2.6;
-    if (mode === 'walk') {
-      const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
-      let fwd = 0, str = 0;
-      if (keys['KeyW'] || keys['ArrowUp']) fwd += 1;
-      if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
-      if (keys['KeyA'] || keys['ArrowLeft']) str -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) str += 1;
-      const len = Math.hypot(fwd, str);
-      if (len > 0) { fwd /= len; str /= len; player.x += (-sy*fwd + cy*str)*speed*dt; player.z += (-cy*fwd - sy*str)*speed*dt; }
+    // Smoothly animate front & back sliding corridor doors
+    for (const d of CORRIDOR_DOORS) {
+      if (Math.abs(d.target - d.open) > 0.0008) {
+        d.open += (d.target - d.open) * Math.min(1, dt * 7.2);
+        if (Math.abs(d.target - d.open) <= 0.001) d.open = d.target;
+        shadowDirty = true;
+      }
+    }
+
+    // Smooth auto-walk out through open doorway
+    if (exitWalkAnim) {
+      exitWalkAnim.t += dt;
+      const p = Math.min(1, exitWalkAnim.t / exitWalkAnim.dur);
+      const ease = p * p * (3 - 2 * p);
+      const d = exitWalkAnim.door;
+      player.x = exitWalkAnim.sx + (4.12 - exitWalkAnim.sx) * ease;
+      player.z = exitWalkAnim.sz + (d.zClosed - exitWalkAnim.sz) * ease;
+      player.yaw = exitWalkAnim.syaw + (exitWalkAnim.eyaw - exitWalkAnim.syaw) * ease;
+      player.pitch = exitWalkAnim.spitch * (1 - ease);
+      if (p >= 1) {
+        const doorId = d.id;
+        exitWalkAnim = null;
+        triggerExitToHallway(doorId);
+      }
+    } else if (isTransitioningOut) {
+      // Keep gentle forward step-through momentum during the 0.30s crossfade so motion never stalls!
+      player.x = Math.min(4.55, player.x + dt * 0.85);
+    } else if (enterGlideAnim) {
+      enterGlideAnim.t += dt;
+      const p = Math.min(1, enterGlideAnim.t / enterGlideAnim.dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      player.x = enterGlideAnim.sx + (enterGlideAnim.ex - enterGlideAnim.sx) * ease;
+      player.z = enterGlideAnim.z;
+      player.yaw = enterGlideAnim.yaw;
+      if (p >= 1) enterGlideAnim = null;
     } else {
-      const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
-      let fwd = 0, str = 0;
-      if (keys['KeyW'] || keys['ArrowUp']) fwd -= 1;
-      if (keys['KeyS'] || keys['ArrowDown']) fwd += 1;
-      if (keys['KeyA'] || keys['ArrowLeft']) str -= 1;
-      if (keys['KeyD'] || keys['ArrowRight']) str += 1;
-      orbit.tx += (-sy*fwd + cy*str)*3.5*dt; orbit.tz += (-cy*fwd - sy*str)*3.5*dt;
+      const speed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 4.2 : 2.6;
+      if (mode === 'walk') {
+        const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+        let fwd = 0, str = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) fwd += 1;
+        if (keys['KeyS'] || keys['ArrowDown']) fwd -= 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) str -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) str += 1;
+        const len = Math.hypot(fwd, str);
+        if (len > 0) { fwd /= len; str /= len; player.x += (-sy*fwd + cy*str)*speed*dt; player.z += (-cy*fwd - sy*str)*speed*dt; }
+      } else {
+        const sy = Math.sin(orbit.yaw), cy = Math.cos(orbit.yaw);
+        let fwd = 0, str = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) fwd -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) fwd += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) str -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) str += 1;
+        orbit.tx += (-sy*fwd + cy*str)*3.5*dt; orbit.tz += (-cy*fwd - sy*str)*3.5*dt;
+      }
     }
 
     if (fansOn) fanAngle += dt * 8.5;
-    stepPhysics(dt, !!keys['Space']);
+    if (!exitWalkAnim && !enterGlideAnim) {
+      stepJump(dt);
+      stepPhysics(dt, !!(keys['ShiftLeft'] || keys['ShiftRight']));
+      // Detect physical walk-through across open doorway threshold into hallway (only when embedded in hallway host!)
+      if (isEmbeddedInHallway && mode === 'walk' && !isTransitioningOut && player.x > 4.24) {
+        for (const d of CORRIDOR_DOORS) {
+          if (d.open > 0.62 && Math.abs(player.z - d.zClosed) < 0.50) {
+            triggerExitToHallway(d.id);
+            break;
+          }
+        }
+      }
+    }
 
     for (const m of movables) {
       if (m.vx !== 0 || m.vz !== 0 || m.omega !== 0 || Math.abs(m.tiltX) > 0.002 || Math.abs(m.tiltZ) > 0.002) {
@@ -4004,6 +5008,12 @@
       for (const s of texturedStatic) {
         if (!s.castShadow) continue;
         M4.fromTRS(modelMat, s.x, s.y, s.z, s.ry, s.sx, s.sy, s.sz, s.rx);
+        drawShadowMesh(unitBox, modelMat);
+      }
+      // Dynamic sliding corridor doors cast shadows
+      for (const d of CORRIDOR_DOORS) {
+        const dz = d.zClosed + d.slideDir * d.slideMax * d.open;
+        M4.fromTRS(modelMat, 4.37, 0.58, dz, 0, 0.06, 1.16, DOOR_LEAF_W - 0.04);
         drawShadowMesh(unitBox, modelMat);
       }
       // Dynamic lowered blinds cast shadows too
@@ -4082,6 +5092,7 @@
     M4.lookAt(viewMat, eye, center, [0, 1, 0]);
     M4.multiply(viewProjMat, projMat, viewMat);
     updateBlindLabels(eye);
+    updateDoorLabels(eye);
 
     gl.useProgram(mainProg);
     gl.uniformMatrix4fv(loc.uViewProj, false, viewProjMat);
@@ -4110,9 +5121,13 @@
     drawMainMesh(unitBox, modelMat, { tex: skyTex, emissive: 2, mat: [1, 0, 0, 0] });
 
     M4.identity(modelMat);
-    drawMainMesh(staticMatteVAO, modelMat, { mat: [0.90, 0.0, 1.0, 0.06] });
-    drawMainMesh(staticGlossVAO, modelMat, { mat: [0.34, 0.05, 1.0, 0.42] });
+    drawMainMesh(staticMatteVAO, modelMat, { mat: [0.90, 0.0, 1.0, 0.05] });
+    drawMainMesh(staticGlossVAO, modelMat, { mat: [0.28, 0.05, 1.0, 0.55] });
     drawMainMesh(staticMetalVAO, modelMat, { mat: [0.30, 0.75, 1.0, 0.85] });
+    if (currentRoomId === '4-1') {
+      drawMainMesh(hoop41MatteVAO, modelMat, { mat: [0.88, 0.0, 1.0, 0.06] });
+      drawMainMesh(hoop41GlossVAO, modelMat, { mat: [0.28, 0.05, 1.0, 0.55] });
+    }
 
     for (const s of texturedStatic) {
       M4.fromTRS(modelMat, s.x, s.y, s.z, s.ry, s.sx, s.sy, s.sz, s.rx);
@@ -4128,11 +5143,11 @@
       M4.fromTRS(modelMat, -4.39, blindY, bay.zc, 0, 0.025, blindH, bay.sz);
       drawMainMesh(unitBox, modelMat, {
         tex: texBlinds, uvScale: [1, Math.max(0.05, blindH / 1.57)],
-        mat: [0.88, 0.0, 0.25, 0.06], bump: 0.24
+        mat: [0.86, 0.0, 0.25, 0.05], bump: 0.24
       });
       // Weighted aluminum bottom rail at lower edge of roller blind
       M4.fromTRS(modelMat, -4.385, blindBot - 0.01, bay.zc, 0, 0.035, 0.024, bay.sz + 0.02);
-      drawMainMesh(unitBox, modelMat, { tint: [0.82, 0.84, 0.86, 1], mat: [0.30, 0.75, 0.4, 0.72] });
+      drawMainMesh(unitBox, modelMat, { tint: [0.82, 0.84, 0.86, 1], mat: [0.30, 0.72, 0.4, 0.70] });
     }
 
     // Flush Wall-Attached Colored Rectangles with Baked Text (ZERO Floating!)
@@ -4142,7 +5157,7 @@
       const hl = it === selectedWallItem ? 2 : (it === hoveredWallItem ? 1 : 0);
       M4.fromTRS(modelMat, wx, wy, wz, it.surf.ry, it.w, it.h, 1.0);
       drawMainMesh(wallPlateMesh, modelMat, {
-        tex: it.tex, highlight: hl, mat: [0.88, 0.0, 0.85, 0.05]
+        tex: it.tex, highlight: hl, mat: [0.82, 0.0, 0.85, 0.06]
       });
     }
     // Live Flush Ghost Preview when hovering a valid solid wall in Wall Attachment Mode
@@ -4150,12 +5165,11 @@
       const [px, py, pz] = wallItemWorldPos(wallPreview, wallItems.length + 1);
       M4.fromTRS(modelMat, px, py, pz, wallPreview.surf.ry, wallPreview.w, wallPreview.h, 1.0);
       drawMainMesh(wallPlateMesh, modelMat, {
-        tex: previewTex, tint: [1, 1, 1, 0.78], highlight: 1, mat: [0.88, 0.0, 0.5, 0.05]
+        tex: previewTex, tint: [1, 1, 1, 0.78], highlight: 1, mat: [0.82, 0.0, 0.5, 0.06]
       });
     }
 
     // Oscillating Ceiling Fans
-    const fanHeadMat = M4.create(), fanSpinMat = M4.create();
     for (let fi = 0; fi < fanAnchors.length; fi++) {
       const f = fanAnchors[fi];
       const osc = fansOn ? Math.sin(now * 0.00055 + fi * 1.4) * 0.55 : 0;
@@ -4166,40 +5180,33 @@
       drawMainMesh(fanBladesMesh, modelMat, { mat: [0.30, 0.05, 0.1, 0.38] });
     }
 
-    // Soft Ground Contact Shadows under ALL Movables + Static Lockers, Cabinets & Teacher Partition!
+    // Soft Ground Contact Shadows under ALL Static Cabinets/Lockers & Movable Furniture (Zero Floating!)
     gl.depthMask(false);
+    for (const sc of staticColliders) {
+      M4.fromTRS(modelMat, sc.x, 0.003, sc.z, 0, sc.hw * 2.24, 1, sc.hd * 2.24);
+      drawMainMesh(shadowQuad, modelMat, { tex: texShadow, shadowQuad: true });
+    }
     for (const m of movables) {
       M4.fromTRS(modelMat, m.x, 0.004, m.z, m.angle, m.shadowScale[0], 1, m.shadowScale[1]);
       drawMainMesh(shadowQuad, modelMat, { tex: texShadow, shadowQuad: true });
     }
-    // Grounded contact shadows under rear lockers, cleaning cabinet, front cabinets, partition & hoop cabinet
-    for (const [sx, sz, sw, sd] of [
-      [ 0.45,  3.56 + DZ, 6.20, 0.86], // rear checkered student lockers
-      [-3.65,  3.54 + DZ, 1.32, 0.86], // rear oak cleaning cabinet
-      [-0.15, -3.56 - DZ, 4.50, 0.82], // front low oak storage cabinets
-      [-2.75, -1.78 - DZ, 2.85, 0.56], // teacher green fabric partition
-      [ 4.02, -0.64,      0.92, 0.96], // tall basketball-hoop oak cabinet
-    ]) {
-      M4.fromTRS(modelMat, sx, 0.003, sz, 0, sw, 1, sd);
-      drawMainMesh(shadowQuad, modelMat, { tex: texShadow, shadowQuad: true });
-    }
     gl.depthMask(true);
 
-    // Draw All Movable Objects (shared Geometry/VAO per type, brushed steel metalness 0.75 / roughness 0.30!)
+    // Draw All Movable Objects (with distinct hover vs cyan selection highlight!)
     for (const m of movables) {
       const hl = (m === selectedObj || m === draggedObj) ? 2 : (m === hoveredObj ? 1 : 0);
       if (m.type === 'desk') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-        drawMainMesh(deskParts.surf, modelMat, { tex: texDeskTop, highlight: hl, mat: [0.42, 0.0, 0.7, 0.30], bump: 0.08 });
-        drawMainMesh(deskParts.top, modelMat, { highlight: hl, mat: [0.48, 0.0, 0.7, 0.24] });
+        drawMainMesh(deskParts.surf, modelMat, { tex: texDeskTop, highlight: hl, mat: [0.36, 0.0, 0.7, 0.38], bump: 0.08 });
+        drawMainMesh(deskParts.top, modelMat, { highlight: hl, mat: [0.46, 0.0, 0.7, 0.24] });
         drawMainMesh(deskParts.metal, modelMat, { highlight: hl, mat: [0.30, 0.75, 0.7, 0.85] });
         if (m.prop === 'backpack') drawMainMesh(backpackMesh, modelMat, { highlight: hl, mat: [0.82, 0.0, 0.6, 0.10] });
-        else if (m.prop === 'notebook') drawMainMesh(notebookMesh, modelMat, { highlight: hl, mat: [0.72, 0.0, 0.6, 0.14] });
-        else if (m.prop === 'snack') drawMainMesh(snackMesh, modelMat, { highlight: hl, mat: [0.24, 0.15, 0.6, 0.60] });
+        else if (m.prop === 'notebook') drawMainMesh(notebookMesh, modelMat, { highlight: hl, mat: [0.72, 0.0, 0.6, 0.12] });
+        else if (m.prop === 'snack') drawMainMesh(snackMesh, modelMat, { highlight: hl, mat: [0.22, 0.15, 0.6, 0.65] });
       } else if (m.type === 'chair') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
-        drawMainMesh(chairParts.seat, modelMat, { highlight: hl, mat: [0.40, 0.0, 0.7, 0.40] });
-        drawMainMesh(chairParts.back, modelMat, { tex: texChairBack, highlight: hl, mat: [0.40, 0.0, 0.7, 0.40], bump: 0.14 });
+        drawMainMesh(chairParts.seat, modelMat, { highlight: hl, mat: [0.34, 0.0, 0.7, 0.50] });
+        drawMainMesh(chairParts.back, modelMat, { tex: texChairBack, highlight: hl, mat: [0.34, 0.0, 0.7, 0.50], bump: 0.14 });
         drawMainMesh(chairParts.metal, modelMat, { highlight: hl, mat: [0.30, 0.75, 0.7, 0.85] });
       } else if (m.type === 'lectern') {
         M4.fromTRS(modelMat, m.x, 0, m.z, m.angle, 1, 1, 1, m.tiltX, m.tiltZ);
@@ -4249,10 +5256,29 @@
       }
     }
 
+    // Dynamic Animated Corridor Sliding Doors (앞문 & 뒷문 — wood grain panel, oak frame, steel handle)
+    for (const d of CORRIDOR_DOORS) {
+      const dz = d.zClosed + d.slideDir * d.slideMax * d.open;
+      const dx = 4.375;
+      M4.fromTRS(modelMat, dx, 0.58, dz, 0, 0.056, 1.14, DOOR_LEAF_W - 0.08);
+      drawMainMesh(unitBox, modelMat, {
+        tex: texOakWood, uvScale: [0.95, 1.2], color: [0.92, 0.82, 0.70, 1],
+        mat: [0.58, 0, 1, 0.16], bump: 0.14
+      });
+      M4.fromTRS(modelMat, dx, 0, dz, 0, 1, 1, 1);
+      drawMainMesh(corridorDoorParts.frame, modelMat, { mat: [0.76, 0.0, 0.9, 0.16] });
+      drawMainMesh(d.id === 'front' ? corridorDoorParts.metalFront : corridorDoorParts.metalBack, modelMat, { mat: [0.24, 0.72, 1.0, 0.78] });
+    }
+
     // Translucent Glass (Corridor Doors + Window Glass)
     gl.depthMask(false);
     M4.identity(modelMat);
     drawMainMesh(staticGlassVAO, modelMat, { mat: [0.08, 0.1, 0.2, 0.95] });
+    for (const d of CORRIDOR_DOORS) {
+      const dz = d.zClosed + d.slideDir * d.slideMax * d.open;
+      M4.fromTRS(modelMat, 4.375, 0, dz, 0, 1, 1, 1);
+      drawMainMesh(corridorDoorParts.glass, modelMat, { mat: [0.08, 0.1, 0.2, 0.95] });
+    }
 
     // Subtle Volumetric Diagonal Sunlight Beams pouring through open windows!
     if (blindsOpen > 0.04 && currentMood !== 'evening') {
@@ -4287,11 +5313,10 @@
     gl.bindVertexArray(emptyVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    if (isSoftGPU) setTimeout(() => requestAnimationFrame(frame), 90);
-    else requestAnimationFrame(frame);
+    scheduleNextFrame();
   }
 
-  requestAnimationFrame(frame);
+  scheduleNextFrame();
 })();
 </script>
 </body>
