@@ -487,6 +487,21 @@
     return env;
   }
 
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vnoise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
   void main() {
     // Automatic Dollhouse Cutaway when Orbiting Outside Room (8.8m x 9.5m)
     if (uCamPos.y > 2.78 && vWorldPos.y > 2.66) discard;
@@ -525,37 +540,68 @@
     }
 
     vec3 N = normalize(vNormal);
+    vec3 geomN = N;
     vec3 toCam = uCamPos - vWorldPos;
     float camDist = length(toCam);
     vec3 V = toCam / max(camDist, 0.0001);
+    float texLum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
 
-    // Distance-faded Micro-Normal Bump Mapping (crisp close-up wood grain, ZERO distant 2x2 shimmer!)
+    // Pixel footprint in world meters -> Nyquist anti-shimmer filter for ALL procedural grain!
+    float fw = length(fwidth(vWorldPos));
+    float fadeMid  = 1.0 - smoothstep(0.016, 0.055, fw);
+    float fadeFine = 1.0 - smoothstep(0.005, 0.022, fw);
+
+    // Build orthonormal surface tangent basis (T, B) from geometric normal
+    vec3 upRef = (abs(geomN.y) < 0.9) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(upRef, geomN));
+    vec3 B = cross(geomN, T);
+    vec2 p2 = (abs(geomN.y) > 0.6) ? vWorldPos.xz : ((abs(geomN.x) > 0.6) ? vWorldPos.zy : vWorldPos.xy);
+
+    // 1. Mipmap-Filtered Texture Relief (uses 16x-aniso trilinear samples -> ZERO 2x2 shimmer!)
     if (uUseTex > 0.5 && uBumpStrength > 0.001) {
-      float bumpFade = 1.0 - smoothstep(3.2, 9.0, camDist);
-      if (bumpFade > 0.01) {
-        float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 dPosX = dFdx(vWorldPos);
-        vec3 dPosY = dFdy(vWorldPos);
-        float dLumX = dFdx(lum);
-        float dLumY = dFdy(lum);
-        vec3 surfGrad = dPosX * dLumX + dPosY * dLumY;
-        float gLen = length(surfGrad);
-        if (gLen > 1e-6) {
-          N = normalize(N - (surfGrad / max(gLen, 0.14)) * (uBumpStrength * bumpFade * 0.72));
-        }
-      }
+      vec2 uvFoot = max(fwidth(vUV) * 0.9, vec2(0.0014));
+      float hR = dot(texture(uTex, vUV + vec2(uvFoot.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+      float hU = dot(texture(uTex, vUV + vec2(0.0, uvFoot.y)).rgb, vec3(0.299, 0.587, 0.114));
+      float dU = clamp((hR - texLum) * 3.8, -0.5, 0.5);
+      float dV = clamp((hU - texLum) * 3.8, -0.5, 0.5);
+      float distFade = 1.0 - smoothstep(4.5, 11.0, camDist);
+      N = normalize(N - (T * dU + B * dV) * (uBumpStrength * (0.45 + 0.55 * distFade)));
     }
 
-    // Subtle real-world organic macro-variation (breaks sterile uniform CG plastic look!)
-    float macroVar = sin(vWorldPos.x * 1.35 + vWorldPos.z * 0.85) * cos(vWorldPos.z * 1.15 - vWorldPos.y * 0.9);
-    float microVar = sin(vWorldPos.x * 4.2 - vWorldPos.z * 3.7) * 0.5;
-    float surfVar = (macroVar * 0.65 + microVar * 0.35);
+    // 2. Material-Specific Nyquist-Filtered Tactile Surface Grain (plaster, wood, brushed steel, plastic!)
+    float macroVar = (vnoise2(p2 * 1.4) - 0.5) * 1.4;
+    float midGrain = (vnoise2(p2 * 9.5) - 0.5) * fadeMid;
+    float fineGrain = (vnoise2(p2 * 38.0) - 0.5) * fadeFine;
 
-    float NdotV = max(dot(N, V), 0.001);
-    float rough = clamp(uMat.x + surfVar * 0.045, 0.05, 0.98);
+    float rough = uMat.x;
     float metal = clamp(uMat.y, 0.0, 1.0);
     float envStr = uMat.w;
-    albedo *= (1.0 + surfVar * 0.018);
+
+    if (uUseTex < 0.5 && rough > 0.72) {
+      // Matte painted plaster walls: subtle paint-roller stipple + gentle wall plaster undulation
+      float gx = (vnoise2(p2 * 34.0 + vec2(0.35, 0.0)) - vnoise2(p2 * 34.0)) * fadeFine;
+      float gy = (vnoise2(p2 * 34.0 + vec2(0.0, 0.35)) - vnoise2(p2 * 34.0)) * fadeFine;
+      N = normalize(N + (T * gx + B * gy) * 0.055);
+      albedo *= (1.0 + macroVar * 0.022 + midGrain * 0.024 + fineGrain * 0.022);
+      rough = clamp(rough + midGrain * 0.05, 0.75, 0.98);
+    } else if (metal > 0.5) {
+      // Brushed steel desk/chair frames & door handles: fine anisotropic brushed-metal sheen
+      float brush = (vnoise2(vec2(p2.x * 64.0, p2.y * 8.0)) - 0.5) * fadeFine;
+      rough = clamp(rough + brush * 0.09 + macroVar * 0.03, 0.18, 0.55);
+      albedo *= (1.0 + brush * 0.03);
+    } else if (uUseTex > 0.5 && rough < 0.60) {
+      // Varnished wood floor, oak cabinets & melamine desks: plank seams matte, varnished grain satin!
+      float seamMask = smoothstep(0.28, 0.58, texLum); // 0 in dark plank seams, 1 on varnished wood
+      float woodWear = (vnoise2(vec2(p2.x * 3.5, p2.y * 1.1)) - 0.5) * 0.08;
+      rough = clamp(mix(0.78, rough + woodWear + midGrain * 0.05, seamMask), 0.24, 0.92);
+      albedo *= (1.0 + macroVar * 0.020);
+    } else {
+      // Molded plastic chairs, chalkboards, blinds & matte textures: subtle organic micro-pebble
+      rough = clamp(rough + midGrain * 0.04 + fineGrain * 0.035, 0.08, 0.98);
+      albedo *= (1.0 + macroVar * 0.016 + fineGrain * 0.014);
+    }
+
+    float NdotV = max(dot(N, V), 0.001);
 
     // Rich Architectural Corner & Crevice AO (8.8m x 9.5m — silky, noise-free DSLR wall/ceiling/floor depth!)
     float ao = 1.0;
