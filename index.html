@@ -76,7 +76,7 @@
       <span class="inline-block w-2.5 h-2.5 rounded-full bg-[var(--success)]"></span>
       <span id="roomTitleText" class="font-semibold text-sm">4학년 1반 3D 교실</span>
       <span class="hidden xl:inline text-xs text-[var(--muted-foreground)] border-l border-[var(--border)] pl-2">
-        실사 텍스처 · SSAO · 소프트 그림자 · 물리 밀기
+        4x MSAA · FXAA · 실사 PBR · 소프트 그림자
       </span>
     </div>
 
@@ -438,12 +438,14 @@
     poisson[4] = vec2(-0.264, -0.418); poisson[5] = vec2( 0.791, -0.490);
     poisson[6] = vec2(-0.141,  0.947); poisson[7] = vec2( 0.299,  0.286);
 
-    float rnd = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;
+    // Interleaved Gradient Noise (silky filmic dithering — zero gritty static!)
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float rnd = ign * 6.2831853;
     float cr = cos(rnd), sr = sin(rnd);
     mat2 rot = mat2(cr, -sr, sr, cr);
 
     float sum = 0.0;
-    float radius = 1.8 / 2048.0;
+    float radius = 2.0 / 2048.0;
     for (int i = 0; i < 8; i++) {
       vec2 off = (rot * poisson[i]) * radius;
       float d = texture(uShadowMap, proj.xy + off).r;
@@ -523,38 +525,49 @@
     }
 
     vec3 N = normalize(vNormal);
-    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 toCam = uCamPos - vWorldPos;
+    float camDist = length(toCam);
+    vec3 V = toCam / max(camDist, 0.0001);
 
-    // Automatic Micro-Normal Bump Mapping from texture derivatives
+    // Distance-faded Micro-Normal Bump Mapping (crisp close-up wood grain, ZERO distant 2x2 shimmer!)
     if (uUseTex > 0.5 && uBumpStrength > 0.001) {
-      float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
-      vec3 dPosX = dFdx(vWorldPos);
-      vec3 dPosY = dFdy(vWorldPos);
-      float dLumX = dFdx(lum);
-      float dLumY = dFdy(lum);
-      vec3 surfGrad = dPosX * dLumX + dPosY * dLumY;
-      float gLen = length(surfGrad);
-      if (gLen > 1e-6) {
-        N = normalize(N - (surfGrad / max(gLen, 0.075)) * uBumpStrength);
+      float bumpFade = 1.0 - smoothstep(3.2, 9.0, camDist);
+      if (bumpFade > 0.01) {
+        float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 dPosX = dFdx(vWorldPos);
+        vec3 dPosY = dFdy(vWorldPos);
+        float dLumX = dFdx(lum);
+        float dLumY = dFdy(lum);
+        vec3 surfGrad = dPosX * dLumX + dPosY * dLumY;
+        float gLen = length(surfGrad);
+        if (gLen > 1e-6) {
+          N = normalize(N - (surfGrad / max(gLen, 0.14)) * (uBumpStrength * bumpFade * 0.72));
+        }
       }
     }
 
+    // Subtle real-world organic macro-variation (breaks sterile uniform CG plastic look!)
+    float macroVar = sin(vWorldPos.x * 1.35 + vWorldPos.z * 0.85) * cos(vWorldPos.z * 1.15 - vWorldPos.y * 0.9);
+    float microVar = sin(vWorldPos.x * 4.2 - vWorldPos.z * 3.7) * 0.5;
+    float surfVar = (macroVar * 0.65 + microVar * 0.35);
+
     float NdotV = max(dot(N, V), 0.001);
-    float rough = clamp(uMat.x, 0.05, 0.98);
+    float rough = clamp(uMat.x + surfVar * 0.045, 0.05, 0.98);
     float metal = clamp(uMat.y, 0.0, 1.0);
     float envStr = uMat.w;
+    albedo *= (1.0 + surfVar * 0.018);
 
-    // Room Architectural Corner AO (8.8m x 9.1m — crisp DSLR wall/ceiling/floor crease depth!)
+    // Rich Architectural Corner & Crevice AO (8.8m x 9.5m — silky, noise-free DSLR wall/ceiling/floor depth!)
     float ao = 1.0;
     if (uMat.z > 0.5 && vWorldPos.x > -4.45 && vWorldPos.x < 4.45) {
       float dx = 4.4 - abs(vWorldPos.x);
-      float dz = 4.55 - abs(vWorldPos.z);
+      float dz = 4.75 - abs(vWorldPos.z);
       float dyFloor = max(0.0, vWorldPos.y);
       float dyCeil = max(0.0, 2.85 - vWorldPos.y);
-      float edgeX = smoothstep(0.0, 0.72, dx);
-      float edgeZ = smoothstep(0.0, 0.72, dz);
-      float edgeY = smoothstep(0.0, 0.46, min(dyFloor, dyCeil));
-      ao = mix(0.58, 1.0, edgeX * edgeZ) * mix(0.68, 1.0, max(edgeY, min(edgeX, edgeZ)));
+      float edgeX = smoothstep(0.0, 0.78, dx);
+      float edgeZ = smoothstep(0.0, 0.78, dz);
+      float edgeY = smoothstep(0.0, 0.50, min(dyFloor, dyCeil));
+      ao = mix(0.54, 1.0, edgeX * edgeZ) * mix(0.64, 1.0, max(edgeY, min(edgeX, edgeZ)));
     }
 
     // Soft Shadow Map
@@ -654,7 +667,7 @@
     outColor = vec4(clamp(hdr * 0.5, 0.0, 1.0), base.a);
   }`;
 
-  // PASS 3: Fullscreen Post-Processing (14-Tap Depth SSAO + Crisp Emissive Bloom + CAS + ACES)
+  // PASS 3: Silky Anti-Aliased Post-Processing (FXAA + Soft Photographic Window/LED Bloom + ACES Filmic)
   const postVS = `#version 300 es
   precision highp float;
   out vec2 vUV;
@@ -675,74 +688,72 @@
   uniform float uFar;
   out vec4 outColor;
 
-  float linearDepth(float d) {
-    float z = d * 2.0 - 1.0;
-    return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
-  }
+  float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
   vec3 acesToneMap(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
   }
 
+  // Lightweight FXAA on top of 4x MSAA to eliminate even sub-pixel specular & blind-slat shimmer
+  vec3 sampleFXAA(vec2 uv) {
+    vec3 cM  = texture(uSceneColor, uv).rgb;
+    vec3 cNW = texture(uSceneColor, uv + vec2(-1.0, -1.0) * uTexelSize).rgb;
+    vec3 cNE = texture(uSceneColor, uv + vec2( 1.0, -1.0) * uTexelSize).rgb;
+    vec3 cSW = texture(uSceneColor, uv + vec2(-1.0,  1.0) * uTexelSize).rgb;
+    vec3 cSE = texture(uSceneColor, uv + vec2( 1.0,  1.0) * uTexelSize).rgb;
+
+    float lM  = luma(cM);
+    float lNW = luma(cNW), lNE = luma(cNE), lSW = luma(cSW), lSE = luma(cSE);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.10)) return cM;
+
+    vec2 dir;
+    dir.x = -((lNW + lNE) - (lSW + lSE));
+    dir.y =  ((lNW + lSW) - (lNE + lSE));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-4.0), vec2(4.0)) * uTexelSize;
+
+    vec3 rgbA = 0.5 * (
+      texture(uSceneColor, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+      texture(uSceneColor, uv + dir * (2.0 / 3.0 - 0.5)).rgb
+    );
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+      texture(uSceneColor, uv + dir * -0.5).rgb +
+      texture(uSceneColor, uv + dir *  0.5).rgb
+    );
+    float lB = luma(rgbB);
+    return (lB < lMin || lB > lMax) ? rgbA : rgbB;
+  }
+
   void main() {
-    vec3 hdr = texture(uSceneColor, vUV).rgb * 2.0;
+    vec3 hdr = ((uEnableFX > 0.5) ? sampleFXAA(vUV) : texture(uSceneColor, vUV).rgb) * 2.0;
 
     if (uEnableFX > 0.5) {
-      // 1. Fast 8-Tap Golden-Angle Depth SSAO (Crisp Grounded Contact Shadows at ~2x speed!)
-      float rawD = texture(uSceneDepth, vUV).r;
-      if (rawD < 0.999) {
-        float cDepth = linearDepth(rawD);
-        if (cDepth < 16.0) {
-          float rnd = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831;
-          float occ = 0.0;
-          float pxRad = clamp(22.0 / max(cDepth, 0.7), 3.0, 15.0);
-          for (int i = 0; i < 8; i++) {
-            float fi = float(i) + 0.5;
-            float ang = fi * 2.39996 + rnd;
-            float r = sqrt(fi / 8.0) * pxRad;
-            vec2 uvOff = vUV + vec2(cos(ang), sin(ang)) * r * uTexelSize;
-            float sDepth = linearDepth(texture(uSceneDepth, uvOff).r);
-            float diff = cDepth - sDepth;
-            if (diff > 0.012 && diff < 0.44) {
-              occ += 1.0 - smoothstep(0.16, 0.44, diff);
-            }
-          }
-          float distFade = 1.0 - smoothstep(10.0, 16.0, cDepth);
-          float ssao = 1.0 - clamp((occ / 8.0) * 0.80 * distFade, 0.0, 0.50);
-          hdr *= ssao;
-        }
-      }
+      // Soft Dual-Ring Photographic Highlight Bloom (smooth natural window & LED roll-off, zero floor haze!)
+      vec2 o1 = uTexelSize * 4.0;
+      vec2 o2 = uTexelSize * 10.0;
+      vec3 bNear =
+        max(texture(uSceneColor, vUV + vec2( o1.x,  o1.y)).rgb * 2.0 - vec3(1.36), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2(-o1.x,  o1.y)).rgb * 2.0 - vec3(1.36), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2( o1.x, -o1.y)).rgb * 2.0 - vec3(1.36), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2(-o1.x, -o1.y)).rgb * 2.0 - vec3(1.36), vec3(0.0));
+      vec3 bWide =
+        max(texture(uSceneColor, vUV + vec2( o2.x,  0.0 )).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2(-o2.x,  0.0 )).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2( 0.0,   o2.y)).rgb * 2.0 - vec3(1.42), vec3(0.0)) +
+        max(texture(uSceneColor, vUV + vec2( 0.0,  -o2.y)).rgb * 2.0 - vec3(1.42), vec3(0.0));
+      hdr += bNear * 0.060 + bWide * 0.045;
 
-      // 2. Crisp 4-Tap Emissive-Only HDR Bloom (threshold 1.44 so wood floor NEVER hazes!)
-      vec2 bOff1 = vec2(5.5, 5.5) * uTexelSize;
-      vec2 bOff2 = vec2(-5.5, 5.5) * uTexelSize;
-      vec3 b1 = texture(uSceneColor, vUV + bOff1).rgb * 2.0;
-      vec3 b2 = texture(uSceneColor, vUV - bOff1).rgb * 2.0;
-      vec3 b3 = texture(uSceneColor, vUV + bOff2).rgb * 2.0;
-      vec3 b4 = texture(uSceneColor, vUV - bOff2).rgb * 2.0;
-      vec3 bloom =
-        max(b1 - vec3(1.44), vec3(0.0)) +
-        max(b2 - vec3(1.44), vec3(0.0)) +
-        max(b3 - vec3(1.44), vec3(0.0)) +
-        max(b4 - vec3(1.44), vec3(0.0));
-      hdr += bloom * 0.085;
-
-      // 3. Subtle Contrast-Adaptive Sharpening (CAS) for razor-crisp micro-details
-      vec3 cN = texture(uSceneColor, vUV + vec2(0.0,  uTexelSize.y)).rgb * 2.0;
-      vec3 cS = texture(uSceneColor, vUV + vec2(0.0, -uTexelSize.y)).rgb * 2.0;
-      vec3 cE = texture(uSceneColor, vUV + vec2( uTexelSize.x, 0.0)).rgb * 2.0;
-      vec3 cW = texture(uSceneColor, vUV + vec2(-uTexelSize.x, 0.0)).rgb * 2.0;
-      vec3 localAvg = (cN + cS + cE + cW) * 0.25;
-      vec3 sharpDelta = clamp(hdr - localAvg, vec3(-0.20), vec3(0.20));
-      hdr = max(vec3(0.0), hdr + sharpDelta * 0.38);
-
-      // 4. Subtle Photographic Camera Vignette
+      // Gentle Photographic Camera Vignette
       vec2 vc = vUV - 0.5;
-      hdr *= 1.0 - dot(vc, vc) * 0.14;
+      hdr *= 1.0 - dot(vc, vc) * 0.15;
     }
 
-    vec3 mapped = acesToneMap(hdr * 1.08);
+    // ACES Filmic Tone Mapping (natural indoor exposure 1.09) -> sRGB Color Space
+    vec3 mapped = acesToneMap(hdr * 1.09);
     outColor = vec4(pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2)), 1.0);
   }`;
 
@@ -823,12 +834,16 @@
   gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-  // Offscreen Scene FBO (Color + Depth Texture for SSAO & Bloom!)
+  // Hardware 4x MSAA Offscreen FBO + Resolve Texture FBO (eliminates all jagged/shimmering edges!)
+  const msaaSamples = isSoftGPU ? 0 : Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0);
+  let msaaFBO = null, msaaColorRB = null, msaaDepthRB = null;
   let sceneFBO = null, sceneColorTex = null, sceneDepthTex = null, fboW = 0, fboH = 0;
   function ensureSceneFBO(w, h) {
     if (fboW === w && fboH === h && sceneFBO) return;
     fboW = w; fboH = h;
+    if (msaaFBO) { gl.deleteFramebuffer(msaaFBO); gl.deleteRenderbuffer(msaaColorRB); gl.deleteRenderbuffer(msaaDepthRB); msaaFBO = null; }
     if (sceneFBO) { gl.deleteFramebuffer(sceneFBO); gl.deleteTexture(sceneColorTex); gl.deleteTexture(sceneDepthTex); }
+
     sceneColorTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, sceneColorTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -849,6 +864,26 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneColorTex, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sceneDepthTex, 0);
+
+    if (msaaSamples >= 2) {
+      msaaColorRB = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColorRB);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, gl.RGBA8, w, h);
+
+      msaaDepthRB = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepthRB);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, gl.DEPTH_COMPONENT24, w, h);
+
+      msaaFBO = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFBO);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColorRB);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepthRB);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.deleteFramebuffer(msaaFBO); gl.deleteRenderbuffer(msaaColorRB); gl.deleteRenderbuffer(msaaDepthRB);
+        msaaFBO = null;
+      }
+    }
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -1624,158 +1659,14 @@
   const texOakWood     = loadPhotoTex('oakWood',     [188, 144, 96, 255], true);
   const texBlinds      = loadPhotoTex('blinds',      [180, 185, 190, 255], false);
   const texPoster      = loadPhotoTex('poster',      [240, 242, 246, 255], false);
-  // Crisp 1024x576 Google Search screen texture for Wall-Mounted Monitor & Teacher PC Monitor
-  const texTV = makeCanvasTex(1024, 576, (ctx, w, h) => {
-    // 1. Pure white browser viewport background
-    ctx.fillStyle = '#ffffff';
+  // Clean plain white display screen for Wall-Mounted Monitor & Teacher PC Monitor
+  const texTV = makeCanvasTex(512, 288, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.08, w * 0.5, h * 0.5, w * 0.68);
+    g.addColorStop(0.0, '#ffffff');
+    g.addColorStop(0.75, '#f8fafc');
+    g.addColorStop(1.0, '#eef2f6');
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-
-    // 2. Chrome Browser Top Bar (Tab strip + Omnibox)
-    ctx.fillStyle = '#dee1e6';
-    ctx.fillRect(0, 0, w, 34);
-    // Active tab ("Google")
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(14, 6, 170, 28, [8, 8, 0, 0]);
-    ctx.fill();
-    ctx.fillStyle = '#4285f4';
-    ctx.beginPath(); ctx.arc(32, 20, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#202124';
-    ctx.font = '600 13px "Malgun Gothic", sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Google', 46, 20);
-    // Window controls (right)
-    ctx.fillStyle = '#5f6368';
-    ctx.fillRect(w - 92, 19, 10, 2);
-    ctx.strokeStyle = '#5f6368'; ctx.lineWidth = 1.5;
-    ctx.strokeRect(w - 64, 14, 10, 10);
-    ctx.beginPath(); ctx.moveTo(w - 34, 14); ctx.lineTo(w - 24, 24); ctx.moveTo(w - 24, 14); ctx.lineTo(w - 34, 24); ctx.stroke();
-
-    // Address bar strip
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 34, w, 38);
-    ctx.fillStyle = '#f1f3f4';
-    ctx.beginPath();
-    ctx.roundRect(86, 40, w - 172, 26, 13);
-    ctx.fill();
-    ctx.fillStyle = '#5f6368';
-    ctx.font = '500 13px sans-serif';
-    ctx.fillText('←   →   ↻', 18, 53);
-    ctx.fillStyle = '#202124';
-    ctx.font = '500 13px sans-serif';
-    ctx.fillText('🔒  https://www.google.com', 104, 53);
-    ctx.fillStyle = '#e8eaed';
-    ctx.fillRect(0, 72, w, 1);
-
-    // 3. Google Top-Right Navigation (Gmail, 이미지, Apps grid, Profile)
-    ctx.fillStyle = '#3c4043';
-    ctx.font = '500 14px "Malgun Gothic", sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('Gmail     이미지', w - 92, 98);
-    // 9-dot menu
-    ctx.fillStyle = '#5f6368';
-    for (let r = 0; r < 3; r++) {
-      for (let c = 0; c < 3; c++) {
-        ctx.beginPath(); ctx.arc(w - 72 + c * 6, 92 + r * 6, 1.8, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    // Blue profile avatar
-    ctx.fillStyle = '#1a73e8';
-    ctx.beginPath(); ctx.arc(w - 34, 98, 14, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 14px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('4', w - 34, 99);
-
-    // 4. Iconic 6-Color Google Logo
-    const letters = [
-      { ch: 'G', col: '#4285F4' },
-      { ch: 'o', col: '#EA4335' },
-      { ch: 'o', col: '#FBBC05' },
-      { ch: 'g', col: '#4285F4' },
-      { ch: 'l', col: '#34A853' },
-      { ch: 'e', col: '#EA4335' }
-    ];
-    ctx.font = '700 94px "Product Sans", "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    const widths = letters.map(l => ctx.measureText(l.ch).width);
-    const totalW = widths.reduce((a, b) => a + b, 0);
-    let lx = (w - totalW) * 0.5;
-    const ly = 248;
-    letters.forEach((l, idx) => {
-      ctx.fillStyle = l.col;
-      ctx.fillText(l.ch, lx, ly);
-      lx += widths[idx];
-    });
-
-    // 5. Rounded Pill Search Bar
-    const sbW = 540, sbH = 48, sbX = (w - sbW) * 0.5, sbY = 278;
-    ctx.save();
-    ctx.shadowColor = 'rgba(32, 33, 36, 0.16)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(sbX, sbY, sbW, sbH, 24);
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = '#dfe1e5';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(sbX, sbY, sbW, sbH, 24);
-    ctx.stroke();
-
-    // Magnifying glass icon (left)
-    ctx.strokeStyle = '#9aa0a6';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.arc(sbX + 26, sbY + 23, 7, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(sbX + 31, sbY + 28); ctx.lineTo(sbX + 36, sbY + 33); ctx.stroke();
-
-    // Subtle search prompt text
-    ctx.fillStyle = '#70757a';
-    ctx.font = '400 16px "Malgun Gothic", sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText('Google 검색 또는 URL 입력', sbX + 50, sbY + 25);
-
-    // Mic & Lens icons (right)
-    ctx.fillStyle = '#4285F4';
-    ctx.beginPath(); ctx.roundRect(sbX + sbW - 62, sbY + 14, 6, 13, 3); ctx.fill();
-    ctx.strokeStyle = '#34A853'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(sbX + sbW - 59, sbY + 24, 7, 0, Math.PI); ctx.stroke();
-    ctx.strokeStyle = '#EA4335'; ctx.lineWidth = 2.2;
-    ctx.strokeRect(sbX + sbW - 34, sbY + 16, 15, 13);
-    ctx.fillStyle = '#4285F4';
-    ctx.beginPath(); ctx.arc(sbX + sbW - 26.5, sbY + 22.5, 3.2, 0, Math.PI * 2); ctx.fill();
-
-    // 6. Search Action Buttons
-    ctx.textAlign = 'center';
-    ctx.font = '500 14px "Malgun Gothic", sans-serif';
-    const drawBtn = (bx, bw, label) => {
-      ctx.fillStyle = '#f8f9fa';
-      ctx.beginPath(); ctx.roundRect(bx, 348, bw, 36, 6); ctx.fill();
-      ctx.strokeStyle = '#e8eaed'; ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = '#3c4043';
-      ctx.fillText(label, bx + bw * 0.5, 366);
-    };
-    drawBtn(w * 0.5 - 154, 138, 'Google 검색');
-    drawBtn(w * 0.5 + 10, 154, "I'm Feeling Lucky");
-
-    // 7. Clean Windows 11-style Bottom Taskbar
-    ctx.fillStyle = '#eef3f8';
-    ctx.fillRect(0, h - 38, w, 38);
-    ctx.fillStyle = '#d8e0e8';
-    ctx.fillRect(0, h - 38, w, 1);
-    // Centered taskbar icons
-    const iconCols = ['#0078d4', '#f25022', '#7fba00', '#ffb900', '#4285f4'];
-    iconCols.forEach((col, i) => {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.roundRect(w * 0.5 - 76 + i * 32, h - 29, 20, 20, 4);
-      ctx.fill();
-    });
   }, false);
   const texCardboard   = loadPhotoTex('cardboard',   [180, 146, 108, 255], false);
   const texHallwayView = loadPhotoTex('hallwayView', [220, 232, 242, 255], false);
@@ -5078,8 +4969,8 @@
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
-    // PASS 2: Scene Color + Depth FBO
-    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
+    // PASS 2: Hardware 4x MSAA Scene Renderbuffer FBO
+    gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFBO || sceneFBO);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -5299,7 +5190,14 @@
     }
     gl.depthMask(true);
 
-    // PASS 3: Fullscreen SSAO + Soft Bloom + ACES Filmic Post-Processing
+    // Resolve 4x MSAA Renderbuffer into sceneColorTex before Pass 3
+    if (msaaFBO) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFBO);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFBO);
+      gl.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
+
+    // PASS 3: Fullscreen FXAA + Soft Photographic Bloom + ACES Filmic Post-Processing
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
